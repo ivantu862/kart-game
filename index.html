@@ -7000,9 +7000,9 @@ function buildStilts(){
   im.count=n;im.castShadow=true;add(im);
 }
 function buildArch(){
-  const A=TRK.arch;frameAt(0,F3);const g=new THREE.Group();
+  const A=TRK.arch;const AL=(TRK.wallLat&&TRK.wallLat<1000)?TRK.wallLat:Math.max(8,(GLBT.roadW||30)/2+1);frameAt(0,F3);const g=new THREE.Group();
   const stripe=texRep(canvasTex(32,128,(c,w,h)=>{for(let y=0;y<8;y++){c.fillStyle=y%2?A.c2:A.c1;c.fillRect(0,y*16,w,16);}}),2,3);
-  const pm=new THREE.MeshLambertMaterial({map:stripe}),ph=A.h||12,wl=(TRK.wallLat||19)+3.2;
+  const pm=new THREE.MeshLambertMaterial({map:stripe}),ph=A.h||12,wl=AL+3.2;
   for(const sd of [-1,1]){
     const px=F3.cx+F3.rx*sd*wl,py=F3.cy+F3.tb*sd*wl,pz=F3.cz+F3.rz*sd*wl;
     const p=new THREE.Mesh(new THREE.CylinderGeometry(1.0,1.1,ph,12),pm);p.position.set(px,py+ph/2,pz);g.add(p);
@@ -7011,11 +7011,11 @@ function buildArch(){
   const bt=canvasTex(512,96,(c,w,h)=>{c.fillStyle=A.bg||'#111';c.fillRect(0,0,w,h);for(let y=0;y<3;y++)for(let x=0;x<64;x++){c.fillStyle=((x+y)%2)?'#fff':'#222';c.fillRect(x*8,y*8,8,8);c.fillRect(x*8,h-24+y*8,8,8);}
     c.fillStyle=A.text||'#ffd23f';c.font='900 44px Arial';c.textAlign='center';c.fillText('START / FINISH',w/2,62);});
   const dkm=mk(0x333844),bm=new THREE.MeshBasicMaterial({map:bt});
-  const bw=((TRK.wallLat||19)+3.2)*2+2,b=new THREE.Mesh(new THREE.BoxGeometry(bw,4.4,0.7),[dkm,dkm,dkm,dkm,bm,bm]);
+  const bw=(AL+3.2)*2+2,b=new THREE.Mesh(new THREE.BoxGeometry(bw,4.4,0.7),[dkm,dkm,dkm,dkm,bm,bm]);
   b.position.set(F3.cx,F3.cy+ph+0.5,F3.cz);b.rotation.y=Math.atan2(F3.hx,F3.hz);g.add(b);
   g.traverse(o=>{if(o.isMesh)o.castShadow=true;});add(g);
   const ck=canvasTex(256,32,(g2,w,h)=>{for(let y=0;y<2;y++)for(let x=0;x<16;x++){g2.fillStyle=((x+y)%2)?'#111':'#fff';g2.fillRect(x*16,y*16,16,16);}});
-  placeDecal(0,0,25,3.4,new THREE.MeshBasicMaterial(Object.assign({map:ck},decalOpts)),0.1);
+  placeDecal(0,0,Math.max(10,AL*2),3.4,new THREE.MeshBasicMaterial(Object.assign({map:ck},decalOpts)),0.1);
 }
 /* boost pads (chevron), wind gusts and speed rings share one pad list */
 function buildPads(){
@@ -7115,7 +7115,7 @@ function drawMiniBG(){
   mS=Math.min(300/(x1-x0),300/(z1-z0));mOx=(340-(x1-x0)*mS)/2-x0*mS;mOz=(340-(z1-z0)*mS)/2-z0*mS;
   const g=mbg.getContext('2d');g.clearRect(0,0,340,340);g.lineJoin='round';g.lineCap='round';
   const path=()=>{g.beginPath();for(let i=0;i<=N;i++){const j=i%N;const x=Cx[j]*mS+mOx,z=Cz[j]*mS+mOz;i?g.lineTo(x,z):g.moveTo(x,z);}g.closePath();};
-  g.strokeStyle='#111';g.lineWidth=18;path();g.stroke();g.strokeStyle=TRK.mini||'#c8ccd6';g.lineWidth=11;path();g.stroke();
+  g.strokeStyle='#111';g.lineWidth=clamp((GLBT.roadW||30)*mS,6,14)+6;path();g.stroke();g.strokeStyle=TRK.mini||'#c8ccd6';g.lineWidth=clamp((GLBT.roadW||30)*mS,6,14);path();g.stroke();
   g.fillStyle='#fff';g.fillRect(Cx[0]*mS+mOx-9,Cz[0]*mS+mOz-3,18,6);
 }
 function loadTrack(i,cb){
@@ -7965,7 +7965,7 @@ let KINFO='';
 /* Paste recorded waypoints here (press R to record, C to copy):  GLB_WAYPOINTS[3]=[[x,y,z],...]  or fill the object */
 const GLB_WAYPOINTS={};
 /* Rename your tracks here, in order: track1.glb ... track10.glb -> [name, subtitle] */
-const TRACK_NAMES=[['Track 1','track1.glb'],['Track 2','track2.glb'],['Track 3','track3.glb'],['Track 4','track4.glb'],['Track 5','track5.glb'],['Track 6','track6.glb'],['Track 7','track7.glb'],['Track 8','track8.glb'],['Track 9','track9.glb'],['Track 10','track10.glb']];
+const TRACK_NAMES=[['Water Park','track1.glb'],['Toad Harbor','track2.glb'],['Bone-Dry Dunes','track3.glb'],['Mario Kart Stadium','track4.glb'],['N64 Yoshi Valley','track5.glb'],['3DS DK Jungle','track6.glb'],['Electrodrome','track7.glb'],['Mario Circuit','track8.glb'],['Mount Wario','track9.glb'],['Wild Woods','track10.glb']];
 TRACK_NAMES.forEach((n,i)=>{if(TRACKS[i]){TRACKS[i].name=n[0];TRACKS[i].sub=n[1];}});
 function getWP(n){if(GLB_WAYPOINTS[n]&&GLB_WAYPOINTS[n].length>=6)return GLB_WAYPOINTS[n];try{const t=JSON.parse(localStorage.getItem('tk_wp_'+n)||'null');if(t&&t.length>=6)return t;}catch(e){}return null;}
 const GLB_TRACKS=true,TRACK_W=900,TRACK_W_N={};  /* TRACK_W: default map width in world units; override one map with TRACK_W_N[3]=1200. Waypoints are stored normalised, so changing this keeps them valid */  /* map width in world units; waypoints are stored normalised, so changing this keeps them valid */
@@ -8045,7 +8045,7 @@ function loadGLBTrack(i,cb){
 }
 /* ===== AUTO ROAD DETECTION: finds the road mesh(es), rasterises them, traces the centre-line loop ===== */
 const ROAD_RE=/road|asphalt|street|race|circuit|highway|tarmac|pave|lane|bridge|ramp|boost|dirt|track/i;
-function autoRoad(list,bb,TW,so){
+function autoRoad(list,bb,TW,so,relax){
   const cs=Math.max(2,TW/280),W=Math.ceil((bb.max.x-bb.min.x)/cs)+4,H=Math.ceil((bb.max.z-bb.min.z)/cs)+4,ox=bb.min.x-2*cs,oz=bb.min.z-2*cs;
   const stats=new Map(),a=new V3(),b=new V3(),c=new V3(),e1=new V3(),e2=new V3(),nn=new V3();
   const ranges=m=>{const g=m.geometry,total=g.index?g.index.count:g.attributes.position.count;
@@ -8062,7 +8062,8 @@ function autoRoad(list,bb,TW,so){
     let st=stats.get(key);if(!st){st={key,named:ROAD_RE.test(nm),area:0,x0:1e9,x1:-1e9,z0:1e9,z1:-1e9};stats.set(key,st);}
     each(m,rg,ar=>{st.area+=ar;st.x0=Math.min(st.x0,a.x,b.x,c.x);st.x1=Math.max(st.x1,a.x,b.x,c.x);st.z0=Math.min(st.z0,a.z,b.z,c.z);st.z1=Math.max(st.z1,a.z,b.z,c.z);});}));
   const all=[...stats.values()];let pick=all.filter(s=>s.named&&s.area>300);
-  if(pick.reduce((q,s)=>q+s.area,0)<3000){
+  if(relax)pick=all.filter(s=>s.area>300);
+  else if(pick.reduce((q,s)=>q+s.area,0)<3000){
     const cand=all.filter(s=>s.area>=2000&&s.area/Math.max(1,(s.x1-s.x0)*(s.z1-s.z0))<0.35),mx=Math.max(0,...cand.map(s=>s.area));
     pick=cand.filter(s=>s.area>=0.2*mx);}
   GLBT.ar={groups:all.length,pick:pick.length,W,H,cs};
@@ -8177,7 +8178,9 @@ async function installGLBTrack(i,root,bvhOK,tok){
   GLBT.meshes=[GLBT.col];GLBT.minY=0;GLBT.roadW=0;GLBT.fscale=1;GLBT.ws=TW/400;
   // road spline: recorded waypoints, otherwise a free-drive circle that rides the model's own surface
   const wp=getWP(n),top=bb.max.y+5;let cp,au=null;
-  if(!(wp&&wp.length>=6)){await stage('FINDING THE ROAD…');if(tok!==GLBT.token){disposeTree(root);return;}let so=null;try{const sv=JSON.parse(localStorage.getItem('tk_start_'+n)||'null');if(sv)so={x:sv[0]*GLBT.ws,z:sv[1]*GLBT.ws,dx:sv[2],dz:sv[3]};}catch(e){}if(!so&&sHint)so={x:sHint.x,z:sHint.z};try{au=autoRoad(all,bb,TW,so);}catch(e){console.warn('autoRoad failed',e);}}
+  if(!(wp&&wp.length>=6)){await stage('FINDING THE ROAD…');if(tok!==GLBT.token){disposeTree(root);return;}let so=null;try{const sv=JSON.parse(localStorage.getItem('tk_start_'+n)||'null');if(sv)so={x:sv[0]*GLBT.ws,z:sv[1]*GLBT.ws,dx:sv[2],dz:sv[3]};}catch(e){}if(!so&&sHint)so={x:sHint.x,z:sHint.z};try{au=autoRoad(all,bb,TW,so);}catch(e){console.warn('autoRoad failed',e);}
+    if(!au){try{au=autoRoad(all,bb,TW,so,true);}catch(e){console.warn('autoRoad relaxed failed',e);}}
+    if(!au)throw new Error('road mesh could not be auto-detected; name the road mesh/material "road" in Blender or record a line with R');}
   if(au){cp=au.pts.map(p=>[p[0],p[2],p[1]]);GLBT.roadW=au.roadW;}
   else if(wp&&wp.length>=6){
     const ws=GLBT.ws;let pts=wp.map(p=>[p[0]*ws,p[1]*ws,p[2]*ws]);
@@ -8185,16 +8188,12 @@ async function installGLBTrack(i,root,bvhOK,tok){
     {const m=pts.length,q2=pts.map(p=>p.slice());for(let q=0;q<m;q++){const a=q2[(q+m-1)%m],c=q2[q],b2=q2[(q+1)%m];pts[q]=[(a[0]+2*c[0]+b2[0])/4,(a[1]+2*c[1]+b2[1])/4,(a[2]+2*c[2]+b2[2])/4];}}
     cp=pts.map(p=>[p[0],p[2],p[1]]);
   }
-  else{ // free-drive: find the drivable surface nearest the model's centre and lay a small loop there
-    let best=null,bd=1e9;
-    for(let r=0;r<=200&&!best;r+=10)for(let q=0;q<(r?24:1);q++){const aa=q/24*TAU,x=Math.cos(aa)*r,z=Math.sin(aa)*r,h=glbGround(x,top,z);if(h&&r<bd){bd=r;best={x,z,y:h.point.y};}}
-    if(!best)best={x:0,z:0,y:5};cp=[];
-    for(let q=0;q<8;q++){const aa=q/8*TAU,x=best.x+Math.cos(aa)*12,z=best.z+Math.sin(aa)*12,h=glbGround(x,best.y+20,z);cp.push([x,z,h?h.point.y:best.y]);}}
+  else throw new Error('no road path available');
   await stage('BUILDING WORLD…');if(tok!==GLBT.token){disposeTree(root);return;}
-  const def=Object.assign({},TRACKS[i],{cp,start:null,jumps:[],ramps:[],pads:[],ice:[],hz:[],fall:false,wallLat:1e9,boxes:undefined,deco(){}});
+  const def=Object.assign({},TRACKS[i],{archH:1,cp,start:null,jumps:[],ramps:[],pads:[],ice:[],hz:[],fall:false,wallLat:1e9,boxes:undefined,deco(){}});
   clearWorld();TRK=def;setupCurve(def);planJumps();WALL=1e9;applyEnv(def);
   root.updateMatrixWorld(true);root.traverse(o=>{o.matrixAutoUpdate=false;o.updateMatrix();});
-  add(root);GLBT.on=true;GLBT.auto=!!au;GLBT.free=!(au||(wp&&wp.length>=6));
+  add(root);GLBT.on=true;GLBT.auto=!!au;GLBT.free=false;
   if(!GLBT.free){buildArch();buildBoxes();{const d=document.getElementById('recbox');if(d&&!REC.on)d.style.display='none';}}
   else setTimeout(()=>recMsg('COULD NOT AUTO-DETECT THE ROAD ON TRACK '+n+': start the race, drive to the real START LINE, press R, then drive one lap along the road. It saves automatically and bots + grid use it. (G shows the line, X deletes it)','rgba(30,90,200,.92)'),400);
   buildHazards();drawMiniBG();
@@ -8372,7 +8371,7 @@ function createKart(def,grid,human,pIdx){
   const mesh=makeKartMesh(def); scene.add(mesh.group);
   const sh=new THREE.Mesh(shadowGeo,new THREE.MeshBasicMaterial({map:shadowTex,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}));
   scene.add(sh);
-  const gl=GLBT.on,r=(grid>>1),col=grid&1,fi0=gl?Math.round(N-2-r*Math.max(2,9/L)):N-6-r*6,lat=gl?(col?3.4:-3.4):(col?5.5:-5.5); frameAt(fi0,F3);
+  const gl=GLBT.on,r=(grid>>1),col=grid&1,fi0=gl?Math.round(N-2-r*Math.max(2,9/L)):N-6-r*6,lat=gl?(col?1:-1)*Math.min(3.4,Math.max(1.2,(GLBT.roadW||14)*0.22)):(col?5.5:-5.5); frameAt(fi0,F3);
   const k={def,st:def,human,pIdx,mesh,group:mesh.group,shadow:sh,
     x:F3.cx+F3.rx*lat,z:F3.cz+F3.rz*lat,y:F3.cy+F3.tb*lat,h:HT[fi0],speed:0,slip:0,vy:0,air:false,hopY:0,hopV:0,
     drift:false,driftDir:0,driftT:0,driftArm:false,tier:0,boost:0,star:0,stun:0,spinA:0,inv:0,
@@ -8384,7 +8383,7 @@ function createKart(def,grid,human,pIdx){
   k.group.position.set(k.x,k.y,k.z);
   return k;
 }
-function glbSnapStart(k){for(const f of [1,0.6,0.3,0]){const lt=k.lat*f;frameAt(k.fi,F3);const x=F3.cx+F3.rx*lt,z=F3.cz+F3.rz*lt,h=glbGround(x,F3.cy+4,z);if(h&&Math.abs(h.point.y-F3.cy)<8){k.x=x;k.z=z;k.y=h.point.y;k.lat=lt;return;}}}
+function glbSnapStart(k){for(const f of [1,0.7,0.45,0.2,0,-0.2]){const lt=k.lat*f;frameAt(k.fi,F3);const x=F3.cx+F3.rx*lt,z=F3.cz+F3.rz*lt,h=glbGround(x,F3.cy+4,z);if(h&&Math.abs(h.point.y-F3.cy)<8){k.x=x;k.z=z;k.y=h.point.y;k.lat=lt;return;}}}
 function resetRace(nHum,picks){
   karts.forEach(k=>{scene.remove(k.group);scene.remove(k.shadow);if(k.trailMesh)scene.remove(k.trailMesh);}); karts=[];players=[];
   shells.forEach(s=>scene.remove(s.mesh));shells.length=0; bananas.forEach(b=>scene.remove(b.mesh));bananas.length=0;
@@ -8709,6 +8708,8 @@ function updateKart(k,dt,I,first){
   if(GLBT.on){let hit=glbGround(k.x,k.y+2.5,k.z);
     if(hit&&!k.air&&!k.falling&&hit.point.y>k.y+1.8){const h2=glbGround(k.x,k.y+1.5,k.z);if(h2)hit=h2;}   /* a ceiling / eave / step just above the kart is not the floor: look again from lower down */
     if(hit){gy=hit.point.y;if(hit.face){_gn.copy(hit.face.normal).transformDirection(hit.object.matrixWorld);if(_gn.y<0)_gn.negate();if(_gn.y>0.35){gnx=_gn.x;gny=_gn.y;gnz=_gn.z;}}
+      if(!k.air){const sh_=Math.sin(k.h),ch_=Math.cos(k.h),hF=glbGround(k.x+sh_*1.5,gy+2.5,k.z+ch_*1.5),hR=glbGround(k.x+ch_*1.2,gy+2.5,k.z-sh_*1.2);
+        if(hF&&hR&&Math.abs(hF.point.y-gy)<1.6&&Math.abs(hR.point.y-gy)<1.6){const ax=sh_*1.5,ay=hF.point.y-gy,az=ch_*1.5,bx=ch_*1.2,by=hR.point.y-gy,bz=-sh_*1.2;let nx=ay*bz-az*by,ny=az*bx-ax*bz,nz=ax*by-ay*bx;if(ny<0){nx=-nx;ny=-ny;nz=-nz;}const nl=Math.hypot(nx,ny,nz);if(nl>1e-6&&ny/nl>0.5){gnx=nx/nl;gny=ny/nl;gnz=nz/nl;}}}
       if(!k.air&&!k.falling&&k.stun<=0)k.safeFi=k.fi-2;
       if(GLBT.free&&!k.air&&!k.falling){k.spT=(k.spT||0)-dt;if(k.spT<=0){k.spT=0.6;k.sx2=k.sx;k.sy2=k.sy;k.sz2=k.sz;k.sh2=k.sh;k.sx=k.x;k.sy=gy;k.sz=k.z;k.sh=k.h;}}}
     else{gy=GLBT.minY-40;if(!k.air&&!k.falling){k.air=true;k.vy=0;k.airT=0;}}}
