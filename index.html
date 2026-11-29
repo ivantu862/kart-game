@@ -6854,7 +6854,13 @@ function applyEnv(T){
   const u=SKY.material.uniforms,k=e.sky;
   u.uTop.value.set(k.top);u.uMid.value.set(k.mid);u.uHor.value.set(k.hor);u.uSun.value.copy(SUNV);u.uSunCol.value.set(k.sunCol);u.uSunSize.value=k.sunSize;
   u.uStars.value=k.stars||0;u.uNeb.value=k.neb||0;u.uNebA.value.set(k.nebA||0);u.uNebB.value.set(k.nebB||0);
+  /* all tracks are .glb: use the model's own sky; no procedural dome, no per-theme fog/light tint */
+  SKY.visible=false;scene.background.set(0x9fd4ff);scene.fog.color.set(0x9fd4ff);scene.fog.near=4000;scene.fog.far=8000;
+  hemi.color.set(0xffffff);hemi.groundColor.set(0x8a8f86);hemi.intensity=0.95;sun.color.set(0xffffff);sun.intensity=0.8;SUNV.set(0.4,0.8,0.35).normalize();sun.castShadow=false;
 }
+const SKY_RE=/sky|cloud|horizon|backdrop|firmament|starfield|galaxy/i;
+function boxNoSky(root,out){out=out||new THREE.Box3();out.makeEmpty();const mb=new THREE.Box3();root.updateMatrixWorld(true);
+  root.traverse(o=>{if(!o.isMesh||!o.geometry||o.userData.sky)return;if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();mb.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);out.union(mb);});return out;}
 
 /* ---------- texture libraries (all drawn on canvases) ---------- */
 const edgeLines=(g,w,h,col,wd)=>{g.fillStyle=col;g.fillRect(14,0,wd,h);g.fillRect(w-14-wd,0,wd,h);};
@@ -7116,6 +7122,7 @@ function drawMiniBG(){
   const g=mbg.getContext('2d');g.clearRect(0,0,340,340);g.lineJoin='round';g.lineCap='round';
   const path=()=>{g.beginPath();for(let i=0;i<=N;i++){const j=i%N;const x=Cx[j]*mS+mOx,z=Cz[j]*mS+mOz;i?g.lineTo(x,z):g.moveTo(x,z);}g.closePath();};
   g.strokeStyle='#111';g.lineWidth=clamp((GLBT.roadW||30)*mS,6,14)+6;path();g.stroke();g.strokeStyle=TRK.mini||'#c8ccd6';g.lineWidth=clamp((GLBT.roadW||30)*mS,6,14);path();g.stroke();
+  g.fillStyle='#fff';for(let i=20;i<N;i+=60){const j=(i+4)%N,x=Cx[i]*mS+mOx,z=Cz[i]*mS+mOz,a=Math.atan2(Cz[j]-Cz[i],Cx[j]-Cx[i]);g.save();g.translate(x,z);g.rotate(a);g.beginPath();g.moveTo(5,0);g.lineTo(-4,3.5);g.lineTo(-4,-3.5);g.closePath();g.fill();g.restore();}
   g.fillStyle='#fff';g.fillRect(Cx[0]*mS+mOx-9,Cz[0]*mS+mOz-3,18,6);
 }
 function loadTrack(i,cb){
@@ -7763,6 +7770,9 @@ function fallCheck(k,dt){
   }
   k.fallT+=dt;k.speed*=Math.pow(0.35,dt);k.spinA+=dt*8;
   if(k.fallT>1.35){
+    if(GLBT.on&&(k.sp||k.sp2)){k.fallN=(k.fallN||0)+1;let c=(k.fallN>=2&&k.sp2)?k.sp2:k.sp;if(k.fallN>=4){const bk=Math.min(40,(k.fallN-3)*6);const fi=(((c.fi-bk)%N)+N)%N;frameAt(fi,F2);const g=glbGroundNear(F2.cx,F2.cy,F2.cz,25);if(g)c={x:F2.cx,y:g.point.y,z:F2.cz,h:Math.atan2(F2.hx,F2.hz),fi};}
+      let d=k.fi-c.fi;if(d<-N/2)d+=N;else if(d>N/2)d-=N;k.prog-=d;
+      k.x=c.x;k.y=c.y+0.4;k.z=c.z;k.h=k.vh=c.h;k.speed=8;k.slip=0;k.idx=Math.floor(c.fi)%N;k.fi=k.fiPrev=c.fi;k.falling=false;k.air=false;k.vy=0;k.spinA=0;k.gT=0;k.vf=5;k.inv=Math.max(k.inv,2.4);k.hopY=0;k.hopV=0;if(k.human)players[k.pIdx].camH=k.h;return;}
     if(GLBT.on&&GLBT.free&&k.sx2!==undefined){k.x=k.sx2;k.y=k.sy2+0.3;k.z=k.sz2;k.h=k.vh=k.sh2;k.speed=6;k.slip=0;k.falling=false;k.air=false;k.vy=0;k.spinA=0;k.inv=Math.max(k.inv,2.4);k.hopY=0;k.hopV=0;if(k.human)players[k.pIdx].camH=k.h;return;}
     let fi=k.safeFi===undefined?k.fi-4:k.safeFi;fi=((fi%N)+N)%N;frameAt(fi,F2);
     let d=k.fi-fi;if(d<-N/2)d+=N;else if(d>N/2)d-=N;k.prog-=d;
@@ -7965,14 +7975,14 @@ let KINFO='';
 /* Paste recorded waypoints here (press R to record, C to copy):  GLB_WAYPOINTS[3]=[[x,y,z],...]  or fill the object */
 const GLB_WAYPOINTS={};
 /* Rename your tracks here, in order: track1.glb ... track10.glb -> [name, subtitle] */
-const TRACK_NAMES=[['Water Park','track1.glb'],['Toad Harbor','track2.glb'],['Bone-Dry Dunes','track3.glb'],['Mario Kart Stadium','track4.glb'],['N64 Yoshi Valley','track5.glb'],['3DS DK Jungle','track6.glb'],['Electrodrome','track7.glb'],['Mario Circuit','track8.glb'],['Mount Wario','track9.glb'],['Wild Woods','track10.glb']];
+const TRACK_NAMES=[['Water Park','track1.glb'],['Toad Harbor','track2.glb'],['Bone-Dry Dunes','track3.glb'],['Mario Kart Stadium','track4.glb'],['N64 Yoshi Valley','track5.glb'],['3DS DK Jungle','track6.glb'],['Electrodrome','track7.glb'],['Mario Circuit','track8.glb'],['Wario\'s Gold Mine','track9.glb'],['Wild Woods','track10.glb']];
 TRACK_NAMES.forEach((n,i)=>{if(TRACKS[i]){TRACKS[i].name=n[0];TRACKS[i].sub=n[1];}});
 function getWP(n){if(GLB_WAYPOINTS[n]&&GLB_WAYPOINTS[n].length>=6)return GLB_WAYPOINTS[n];try{const t=JSON.parse(localStorage.getItem('tk_wp_'+n)||'null');if(t&&t.length>=6)return t;}catch(e){}return null;}
 const GLB_TRACKS=true,TRACK_W=900,TRACK_W_N={};  /* TRACK_W: default map width in world units; override one map with TRACK_W_N[3]=1200. Waypoints are stored normalised, so changing this keeps them valid */  /* map width in world units; waypoints are stored normalised, so changing this keeps them valid */
 const BVH_URLS=['https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.5.23/build/index.umd.cjs','https://unpkg.com/three-mesh-bvh@0.5.23/build/index.umd.cjs','https://fastly.jsdelivr.net/npm/three-mesh-bvh@0.5.23/build/index.umd.cjs'];
 const START_RE=/start|finish|checker|goal/i;
 const WATER_RE=/water|sea\b|ocean|lake|river|lagoon|pond|puddle|liquid|wave/i;
-const GLBT={waterY:-1e9,col:null,colSolid:null,ws:1,on:false,free:false,meshes:[],minY:0,token:0,loading:false,msg:'',bvh:false,after:null};
+const GLBT={waterY:-1e9,waterSurf:-1e9,col:null,colSolid:null,ws:1,on:false,free:false,meshes:[],minY:0,token:0,loading:false,msg:'',bvh:false,after:null};
 const _rc=new THREE.Raycaster(),_ro=new V3(),_rd=new V3(0,-1,0),_gn=new V3(),_wo=new V3(),_wd=new V3(),_wn=new V3(),WALL_ANG=[0,0.65,-0.65,1.5708,-1.5708,2.5,-2.5];
 /* solid buildings / walls: short horizontal BVH rays around the kart push it out and slide it along the surface */
 function glbWalls(k,dt){
@@ -8014,6 +8024,8 @@ function mergeCollision(list,bvhOK){
   if(bvhOK&&geo.computeBoundsTree)geo.computeBoundsTree({maxLeafTris:12});
   const mesh=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({side:THREE.DoubleSide}));mesh.matrixAutoUpdate=false;return mesh;
 }
+/* ground closest to a height hint, cast from the very top of the world so ceilings / bridges / overhangs above the road never hide it */
+function glbGroundNear(x,yHint,z,tol){_ro.set(x,(GLBT.topY||400)+10,z);_rc.set(_ro,_rd);_rc.firstHitOnly=false;_rc.near=0;_rc.far=(GLBT.topY||400)+10+50;const hs=_rc.intersectObjects(GLBT.meshes,false);_rc.firstHitOnly=true;let b=null,bd=1e9;for(const h of hs){if(h.face){_gn.copy(h.face.normal).transformDirection(h.object.matrixWorld);if(Math.abs(_gn.y)<0.3)continue;}const d=Math.abs(h.point.y-yHint);if(d<bd){bd=d;b=h;}}return b&&bd<=(tol||30)?b:null;}
 function glbGround(x,y,z){_ro.set(x,y,z);_rc.set(_ro,_rd);_rc.firstHitOnly=true;_rc.near=0;_rc.far=90;const h=_rc.intersectObjects(GLBT.meshes,false);if(!h.length)return null;if(h[0].point.y<GLBT.waterY)return null;return h[0];}   /* anything below the water surface (submerged roads, the lake bed) is not ground: karts that drive in fall and respawn */
 const GLB_MISSING=new Set();
 function showLoading(on,msg){let d=document.getElementById('trkload');
@@ -8158,23 +8170,25 @@ function trackFailed(i,msg){
 }
 async function installGLBTrack(i,root,bvhOK,tok){
   const n=i+1;await stage('PREPARING TRACK '+n+'…');if(tok!==GLBT.token){disposeTree(root);return;}root.updateMatrixWorld(true);
-  const bb=new THREE.Box3().setFromObject(root),sz=bb.getSize(new V3()),TW=TRACK_W_N[n]||TRACK_W;
+  root.traverse(o=>{if(!o.isMesh)return;let nm=o.name||'';for(let a=o.parent;a&&a!==root;a=a.parent)nm+=' '+a.name;(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{if(m&&m.name)nm+=' '+m.name;});if(SKY_RE.test(nm)){o.userData.sky=true;o.frustumCulled=false;o.renderOrder=-10;(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{if(m){m.fog=false;m.depthWrite=false;}});}});
+  const bb=boxNoSky(root),sz=bb.getSize(new V3()),TW=TRACK_W_N[n]||TRACK_W;
   root.scale.multiplyScalar(TW/Math.max(sz.x,sz.z,1e-3));root.updateMatrixWorld(true);
-  bb.setFromObject(root);const c=bb.getCenter(new V3());root.position.x-=c.x;root.position.z-=c.z;root.position.y-=bb.min.y;root.updateMatrixWorld(true);
-  bb.setFromObject(root);
+  boxNoSky(root,bb);const c=bb.getCenter(new V3());root.position.x-=c.x;root.position.z-=c.z;root.position.y-=bb.min.y;root.updateMatrixWorld(true);
+  boxNoSky(root,bb);
   const t0=performance.now();root.updateMatrixWorld(true);
   const all=[],solid=[];let tris=0,skipped=0,wY=-1e9,waterN=0,sHint=null;const _bx=new THREE.Box3();
-  root.traverse(o=>{if(!o.isMesh||o.isSkinnedMesh||o.isInstancedMesh||!o.geometry.attributes.position)return;o.castShadow=false;o.receiveShadow=false;
+  root.traverse(o=>{if(!o.isMesh||o.userData.sky||o.isSkinnedMesh||o.isInstancedMesh||!o.geometry.attributes.position)return;o.castShadow=false;o.receiveShadow=false;
     const ms=Array.isArray(o.material)?o.material:[o.material],tr=ms.some(m=>m&&(m.transparent&&m.opacity<0.95||m.alphaTest>0));
     let wn=o.name||'';for(let a=o.parent;a&&a!==root;a=a.parent)wn+=' '+a.name;ms.forEach(m=>{if(m&&m.name)wn+=' '+m.name;});
     if(START_RE.test(wn)){const sb=new THREE.Box3().setFromObject(o),dd=sb.min.distanceTo(sb.max);if(!sHint||dd>sHint.d){const cc=sb.getCenter(new V3());sHint={x:cc.x,z:cc.z,d:dd};}}
-    if(WATER_RE.test(wn)||ms.some(m=>m&&m.transparent&&m.opacity<0.9&&!m.alphaTest)){const wb=new THREE.Box3().setFromObject(o);if(wb.max.y-wb.min.y<6)wY=Math.max(wY,wb.max.y);waterN++;return;}  /* water: visual only, never ground */
+    {const wb=new THREE.Box3().setFromObject(o),thin=wb.max.y-wb.min.y<6,glass=ms.some(m=>m&&m.transparent&&m.opacity<0.9&&!m.alphaTest),nmW=WATER_RE.test(wn)&&!ROAD_RE.test(wn),lowFlat=thin&&wb.max.y<(bb.max.y-bb.min.y)*0.3+2;
+    if(nmW||(glass&&lowFlat&&!ROAD_RE.test(wn))){if(thin)wY=Math.max(wY,wb.max.y);waterN++;return;}}   /* water = named water, or a low flat see-through sheet; see-through ROADS (neon / glass) stay solid ground */  /* water: visual only, never ground */
     const tc=(o.geometry.index?o.geometry.index.count:o.geometry.attributes.position.count)/3;tris+=tc;
     if(tc<400){if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();_bx.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);if(_bx.min.distanceTo(_bx.max)<4){skipped++;return;}}  /* tiny props (flowers, pebbles) are not collidable: keeps the BVH small */
     all.push(o);if(!tr)solid.push(o);});
   await stage('BUILDING COLLISION… ('+Math.round(tris/1000)+'k triangles)');if(tok!==GLBT.token){disposeTree(root);return;}
   /* collision: ONE merged world-space mesh (+ one BVH) instead of hundreds of meshes, so a ray costs microseconds */
-  GLBT.waterY=-1e9;   /* water is see-through and not solid, but a road under the water IS drivable */GLBT.col=mergeCollision(all,bvhOK);GLBT.colSolid=solid.length===all.length?GLBT.col:mergeCollision(solid,bvhOK);
+  GLBT.waterSurf=wY;GLBT.waterY=-1e9;   /* water is see-through and not solid, but a road under the water IS drivable */GLBT.col=mergeCollision(all,bvhOK);GLBT.colSolid=solid.length===all.length?GLBT.col:mergeCollision(solid,bvhOK);
   GLBT.meshes=[GLBT.col];GLBT.minY=0;GLBT.roadW=0;GLBT.fscale=1;GLBT.ws=TW/400;
   // road spline: recorded waypoints, otherwise a free-drive circle that rides the model's own surface
   const wp=getWP(n),top=bb.max.y+5;let cp,au=null;
@@ -8189,6 +8203,9 @@ async function installGLBTrack(i,root,bvhOK,tok){
     cp=pts.map(p=>[p[0],p[2],p[1]]);
   }
   else throw new Error('no road path available');
+  GLBT.topY=bb.max.y;
+  {const ok=[];let bad=0;for(const p of cp){const g=glbGroundNear(p[0],p[2],p[1],25);if(g){ok.push([p[0],p[1],g.point.y]);}else bad++;}
+   if(ok.length<12)throw new Error('road path has no solid ground under it ('+bad+' of '+cp.length+' points floating)');cp=ok;GLBT.cpDropped=bad;}
   await stage('BUILDING WORLD…');if(tok!==GLBT.token){disposeTree(root);return;}
   const def=Object.assign({},TRACKS[i],{archH:1,cp,start:null,jumps:[],ramps:[],pads:[],ice:[],hz:[],fall:false,wallLat:1e9,boxes:undefined,deco(){}});
   clearWorld();TRK=def;setupCurve(def);planJumps();WALL=1e9;applyEnv(def);
@@ -8371,19 +8388,23 @@ function createKart(def,grid,human,pIdx){
   const mesh=makeKartMesh(def); scene.add(mesh.group);
   const sh=new THREE.Mesh(shadowGeo,new THREE.MeshBasicMaterial({map:shadowTex,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}));
   scene.add(sh);
-  const gl=GLBT.on,r=(grid>>1),col=grid&1,fi0=gl?Math.round(N-2-r*Math.max(2,9/L)):N-6-r*6,lat=gl?(col?1:-1)*Math.min(3.4,Math.max(1.2,(GLBT.roadW||14)*0.22)):(col?5.5:-5.5); frameAt(fi0,F3);
+  const gl=GLBT.on,r=(grid>>1),col=grid&1,fi0=gl?Math.round(N-1-r*Math.max(1,8/L)):N-6-r*6,lat=gl?(col?1:-1)*Math.min(3.4,Math.max(1.2,(GLBT.roadW||14)*0.22)):(col?5.5:-5.5); frameAt(fi0,F3);
   const k={def,st:def,human,pIdx,mesh,group:mesh.group,shadow:sh,
     x:F3.cx+F3.rx*lat,z:F3.cz+F3.rz*lat,y:F3.cy+F3.tb*lat,h:HT[fi0],speed:0,slip:0,vy:0,air:false,hopY:0,hopV:0,
     drift:false,driftDir:0,driftT:0,driftArm:false,tier:0,boost:0,star:0,stun:0,spinA:0,inv:0,
     item:null,rouletteT:0,rouletteIcon:null,rouletteTick:0,itemWait:0,itemHold:0,
     idx:fi0,fi:fi0,fiPrev:fi0,prog:fi0-N,lat:lat,lap:1,finished:false,finishTime:0,rank:grid+1,rubber:1,
-    aiSkill:rnd(0.94,1.0),lane:rnd(-6,6),laneT:rnd(0,3),wallCd:0,rampIn:null,airT:0,
+    aiSkill:rnd(0.94,1.0),lane:rnd(-6,6),laneT:rnd(0,3),wallCd:0,vf:12,rampIn:null,airT:0,
     nv:new V3(0,1,0),gn:new V3(0,1,0),steerVis:0,skidT:0,starTint:false,lastLap:1,sx:0,trick:false,trickT:0,trickArm:false,fromRamp:false,trailing:false,trailMesh:null,boostTier:0};
   if(GLBT.on)glbSnapStart(k);
   k.group.position.set(k.x,k.y,k.z);
   return k;
 }
-function glbSnapStart(k){for(const f of [1,0.7,0.45,0.2,0,-0.2]){const lt=k.lat*f;frameAt(k.fi,F3);const x=F3.cx+F3.rx*lt,z=F3.cz+F3.rz*lt,h=glbGround(x,F3.cy+4,z);if(h&&Math.abs(h.point.y-F3.cy)<8){k.x=x;k.z=z;k.y=h.point.y;k.lat=lt;return;}}}
+function glbSnapStart(k){
+  const tryAt=(fi,lt)=>{frameAt(((fi%N)+N)%N,F3);const x=F3.cx+F3.rx*lt,z=F3.cz+F3.rz*lt,h=glbGroundNear(x,F3.cy,z,12);if(h){k.x=x;k.z=z;k.y=h.point.y;k.lat=lt;k.fi=k.fiPrev=k.idx=((fi%N)+N)%N;k.h=HT[k.idx|0];k.vh=k.h;k.sp={x,y:h.point.y,z,h:k.h,fi:k.fi};return true;}return false;};
+  for(const df of [0,-1,-2,-3,1,2,-5,-8,3,5]){for(const f of [1,0.7,0.45,0.2,0,-0.2,-0.5]){if(tryAt(k.fi+df,k.lat*f))return;}}
+  frameAt(((k.fi%N)+N)%N,F3);k.x=F3.cx+F3.rx*k.lat;k.z=F3.cz+F3.rz*k.lat;k.y=F3.cy+0.3;k.h=HT[k.idx|0];k.vh=k.h;k.sp={x:k.x,y:k.y,z:k.z,h:k.h,fi:k.fi};k.vf=12;   /* no collision under the grid slot: stand on the road line itself */
+  GLBT.spawnFail=(GLBT.spawnFail||0)+1;}
 function resetRace(nHum,picks){
   karts.forEach(k=>{scene.remove(k.group);scene.remove(k.shadow);if(k.trailMesh)scene.remove(k.trailMesh);}); karts=[];players=[];
   shells.forEach(s=>scene.remove(s.mesh));shells.length=0; bananas.forEach(b=>scene.remove(b.mesh));bananas.length=0;
@@ -8393,7 +8414,7 @@ function resetRace(nHum,picks){
   pool.sort(()=>Math.random()-0.5);
   if(state.tour){pool.length=0;state.tour.ai.forEach(i=>pool.push(i));}
   const need=state.tour?pool.length:8-nHum; while(pool.length<need)pool.push(Math.floor(rnd(0,8)));
-  const humanSlots=nHum===1?[6]:nHum===2?[6,7]:[]; const slots=[];for(let g=0;g<8;g++)if(humanSlots.indexOf(g)<0)slots.push(g);
+  const humanSlots=nHum===1?[0]:nHum===2?[0,1]:[]; const slots=[];for(let g=0;g<8;g++)if(humanSlots.indexOf(g)<0)slots.push(g);
   for(let i=0;i<nHum;i++){const k=createKart(ROSTER[chosen[i]],humanSlots[i],true,i);karts.push(k);players.push({kart:k,idx:i,cam:new THREE.PerspectiveCamera(70,1,0.5,2500),camH:k.h,camY:k.y+4,fov:70,shake:0});}
   for(let i=0;i<need;i++){karts.push(createKart(ROSTER[pool[i]],slots[i],false,-1));}
   boxes.forEach(b=>{b.active=true;b.mesh.visible=true;b.t=0;});resetHazards();
@@ -8639,12 +8660,12 @@ function rearWheel(k,s,out){
 }
 const _w=new V3(),_qS=new THREE.Quaternion(),_qY=new THREE.Quaternion(),UP=new V3(0,1,0);
 function updateKart(k,dt,I,first){
-  const st=k.st; const onIce=!k.air&&ICES.length&&inIce(k); k.boost=Math.max(0,k.boost-dt);k.star=Math.max(0,k.star-dt);k.inv=Math.max(0,k.inv-dt);k.wallCd=Math.max(0,k.wallCd-dt);
+  const st=k.st; const onIce=!k.air&&ICES.length&&inIce(k); k.uw=GLBT.on&&GLBT.waterSurf>-1e8&&k.y<GLBT.waterSurf-0.3&&!k.falling; k.boost=Math.max(0,k.boost-dt);k.star=Math.max(0,k.star-dt);k.inv=Math.max(0,k.inv-dt);k.wallCd=Math.max(0,k.wallCd-dt);
   if(k.stun>0){k.stun-=dt;k.spinA+=dt*13;if(k.stun<=0)k.spinA=0;}
   const can=state.go&&k.stun<=0&&!k.falling;
   const steer=can?I.steer:0,thr=(can&&I.accel>0)||(state.go&&k.boost>0)?1:0,brk=can?I.brake:0;
   // top speed
-  let top=BASE*st.top*k.rubber; const off=!k.air&&Math.abs(k.lat)>ROAD_HALF;
+  let top=BASE*st.top*k.rubber;if(k.uw)top*=0.9; const off=!k.air&&Math.abs(k.lat)>ROAD_HALF;
   if(off&&k.star<=0&&k.boost<=0)top*=0.5;
   let mult=1;if(k.boost>0)mult=1.42;if(k.star>0)mult=Math.max(mult,1.2);
   const lim=top*mult;
@@ -8673,12 +8694,12 @@ function updateKart(k,dt,I,first){
     k.driftT+=dt*(1+0.35*Math.max(0,into));
     k.tier=k.driftT>2.6?3:k.driftT>1.6?2:k.driftT>0.8?1:0;
   }else turn=steer*tr*(k.speed>=0?1:-1);
-  k.h+=turn*dt*(k.air?0.6:1);
+  k.h+=turn*dt*(k.air?0.6:1)*(k.uw?0.88:1);
   const slipT=k.drift?k.driftDir*(0.32+0.12*clamp(steer*k.driftDir,-1,1)):0;
   k.slip+=(slipT-k.slip)*Math.min(1,dt*(k.drift?6:9));
   // move
   if(k.vh===undefined)k.vh=k.h;
-  if(onIce&&!k.drift){k.vh+=wrapA(k.h-k.vh)*Math.min(1,dt*1.5);}else k.vh=k.h;
+  if((onIce||k.uw)&&!k.drift){k.vh+=wrapA(k.h-k.vh)*Math.min(1,dt*(onIce?1.5:4.5));}else k.vh=k.h;
   if(k.falling){fallCheck(k,dt);}
   const va=k.vh-k.slip; k.x+=Math.sin(va)*k.speed*dt;k.z+=Math.cos(va)*k.speed*dt;
   locate(k);
@@ -8710,14 +8731,18 @@ function updateKart(k,dt,I,first){
     if(hit){gy=hit.point.y;if(hit.face){_gn.copy(hit.face.normal).transformDirection(hit.object.matrixWorld);if(_gn.y<0)_gn.negate();if(_gn.y>0.35){gnx=_gn.x;gny=_gn.y;gnz=_gn.z;}}
       if(!k.air){const sh_=Math.sin(k.h),ch_=Math.cos(k.h),hF=glbGround(k.x+sh_*1.5,gy+2.5,k.z+ch_*1.5),hR=glbGround(k.x+ch_*1.2,gy+2.5,k.z-sh_*1.2);
         if(hF&&hR&&Math.abs(hF.point.y-gy)<1.6&&Math.abs(hR.point.y-gy)<1.6){const ax=sh_*1.5,ay=hF.point.y-gy,az=ch_*1.5,bx=ch_*1.2,by=hR.point.y-gy,bz=-sh_*1.2;let nx=ay*bz-az*by,ny=az*bx-ax*bz,nz=ax*by-ay*bx;if(ny<0){nx=-nx;ny=-ny;nz=-nz;}const nl=Math.hypot(nx,ny,nz);if(nl>1e-6&&ny/nl>0.5){gnx=nx/nl;gny=ny/nl;gnz=nz/nl;}}}
-      if(!k.air&&!k.falling&&k.stun<=0)k.safeFi=k.fi-2;
+      if(!k.air&&!k.falling&&k.stun<=0){k.safeFi=k.fi-2;k.spT2=(k.spT2||0)-dt;if(k.spT2<=0&&Math.abs(hit.point.y-k.y)<1.2){k.spT2=0.35;k.sp2=k.sp;k.sp={x:k.x,y:hit.point.y,z:k.z,h:k.h,fi:k.fi};}k.gT=(k.gT||0)+dt;if(k.gT>3)k.fallN=0;}
       if(GLBT.free&&!k.air&&!k.falling){k.spT=(k.spT||0)-dt;if(k.spT<=0){k.spT=0.6;k.sx2=k.sx;k.sy2=k.sy;k.sz2=k.sz;k.sh2=k.sh;k.sx=k.x;k.sy=gy;k.sz=k.z;k.sh=k.h;}}}
-    else{gy=GLBT.minY-40;if(!k.air&&!k.falling){k.air=true;k.vy=0;k.airT=0;}}}
-  k.gy=gy;
+    else{const gN=k.falling?null:glbGroundNear(k.x,k.y,k.z,45);
+      if(gN){gy=gN.point.y;if(gy>k.y-0.2){k.y=gy;k.vy=0;k.air=false;k.glide=false;}}   /* the kart ended up below / inside the road surface: pop it back up onto it */
+      else if(k.vf>0&&!k.falling&&Math.abs(k.lat)<(GLBT.roadW||30)/2+6&&Math.abs(k.y-Fr.cy)<10){gy=Fr.cy+k.lat*Fr.tb;if(gy>k.y-0.2){k.y=gy;k.vy=0;k.air=false;}}   /* start / respawn safety net: the road line itself holds the kart up if the model has a hole under it */
+      else{gy=GLBT.minY-40;if(!k.air&&!k.falling){k.air=true;k.vy=0;k.airT=0;}}}}
+  k.gy=gy;if(k.vf>0)k.vf-=dt;
   const py0=k.y;
-  if(k.air){k.vy-=GRAV*dt;k.y+=k.vy*dt;k.airT+=dt;if(GLBT.on&&(k.y<GLBT.minY-25||k.y<GLBT.waterY-4))startFall(k);if(k.y<=gy&&k.vy<0&&!k.falling&&!(GAPS.length&&inGap(k.fi))){k.y=gy;k.air=false;k.vy=0;if(k.trick){k.boost=Math.max(k.boost,1.2);k.boostTier=2;if(k.human)pMsg(players[k.pIdx],'TRICK BOOST!','#ffd23f');shake(k,0.4);}else if(k.airT>0.4){k.boost=Math.max(k.boost,0.45);}k.trick=false;k.trickT=0;k.fromRamp=false;if(k.human)SFX.land();for(let i=0;i<8;i++)emit(k.x,k.y+0.3,k.z,rnd(-4,4),rnd(1,3),rnd(-4,4),0.5,1.3,0.85,0.8,0.7,0);}}
+  if(k.air&&GLBT.on&&k.fromRamp&&!k.trick&&I&&I.hop&&k.airT<1.2&&!k.falling){k.trick=true;k.trickT=0;k.vy+=3;if(k.human)SFX.trick();}
+  if(k.air){k.glide=!k.uw&&k.airT>0.45&&(k.y-gy)>4&&k.speed>20&&k.stun<=0&&!k.falling;k.vy-=GRAV*(k.glide?0.2:k.uw?0.5:1)*dt;if(k.glide&&k.vy<-7)k.vy=-7;k.y+=k.vy*dt;k.airT+=dt;if(GLBT.on&&(k.y<GLBT.minY-25||k.y<GLBT.waterY-4))startFall(k);if(k.y<=gy&&k.vy<0&&!k.falling&&!(GAPS.length&&inGap(k.fi))){k.y=gy;k.air=false;k.vy=0;if(k.trick){k.boost=Math.max(k.boost,1.2);k.boostTier=2;if(k.human)pMsg(players[k.pIdx],'TRICK BOOST!','#ffd23f');shake(k,0.4);}else if(k.airT>0.4){k.boost=Math.max(k.boost,0.45);}k.trick=false;k.trickT=0;k.fromRamp=false;k.glide=false;if(k.human)SFX.land();for(let i=0;i<8;i++)emit(k.x,k.y+0.3,k.z,rnd(-4,4),rnd(1,3),rnd(-4,4),0.5,1.3,0.85,0.8,0.7,0);}}
   else if(GLBT.on){const dy=gy-k.y;
-    if(dy<-1.1&&!k.falling&&k.speed>8){k.air=true;k.airT=0;k.vy=clamp(k.gvy||0,0,26);k.y+=k.vy*dt;}   /* ground dropped away (ramp lip, cliff): leave the ground with the slope's upward speed and fall under gravity */
+    if(dy<-1.1&&!k.falling&&k.speed>8){k.air=true;k.airT=0;k.vy=clamp(k.gvy||0,0,26);k.y+=k.vy*dt;if(GLBT.on&&k.speed>18&&k.vy>2.5){k.fromRamp=true;if(k.human)SFX.jump();}}   /* ground dropped away (ramp lip, cliff): leave the ground with the slope's upward speed and fall under gravity */
     else{if(Math.abs(dy)<1.2)k.y+=dy*Math.min(1,dt*28);else k.y=gy;k.gvy=(k.gvy||0)*0.6+0.4*((k.y-py0)/Math.max(dt,1e-3));}}
   else k.y=gy;
   if(GAPS.length&&!k.falling){
@@ -8768,6 +8793,7 @@ function updateKart(k,dt,I,first){
     for(const s of [-1,1]){_w.set(s*0.55,0.8,-2.5).applyQuaternion(k.group.quaternion);_w.x+=k.group.position.x;_w.y+=k.group.position.y;_w.z+=k.group.position.z;
       spark(_w.x,_w.y,_w.z,-Math.sin(k.h)*(14+rnd(0,6))+rnd(-1,1),rnd(-0.5,1.5),-Math.cos(k.h)*(14+rnd(0,6))+rnd(-1,1),0.3,1.0,bc[0],bc[1],bc[2],0);}
   }
+  if(k.uw&&Math.random()<dt*25)emit(k.x+rnd(-1,1),k.y+1,k.z+rnd(-1,1),0,rnd(2,4),0,0.8,0.5,0.8,0.95,1,-1);
   if(off&&k.speed>10&&Math.random()<dt*30){rearWheel(k,Math.random()<0.5?-1:1,_w);emit(_w.x,_w.y+0.2,_w.z,rnd(-2,2),rnd(1,3),rnd(-2,2),0.5,1.1,0.45,0.6,0.25,2);}
   if(k.star>0&&Math.random()<dt*70){const hc=hue(Math.random());spark(k.x+rnd(-1.8,1.8),k.y+rnd(0.5,3.2),k.z+rnd(-1.8,1.8),rnd(-1,1),rnd(1,4),rnd(-1,1),0.6,rnd(0.8,1.3),hc[0],hc[1],hc[2],0);}
   // lap/finish
@@ -8791,6 +8817,8 @@ function updateKartVisual(k,dt,I){
   if(m.kwheels)m.kwheels.forEach(w=>{w.piv.rotation.x+=k.speed*dt*0.7;if(w.front)w.piv.rotation.y=k.steerVis*0.5;});
   m.wheels.forEach(w=>{w.sp.rotation.x+=k.speed*dt*0.7;if(w.front)w.wg.rotation.y=k.steerVis*0.5;});
   m.su.value=k.star>0?1:0;
+  if(!m.glider){m.glider=new THREE.Group();const wm=new THREE.MeshLambertMaterial({color:0xff5a3a,side:THREE.DoubleSide});const w1=new THREE.Mesh(new THREE.BoxGeometry(5.2,0.12,2.2),wm);w1.position.set(0,2.8,0);m.glider.add(w1);const s1=new THREE.Mesh(new THREE.BoxGeometry(0.1,1.8,0.1),wm);s1.position.set(0.5,1.9,-0.2);m.glider.add(s1);const s2=s1.clone();s2.position.x=-0.5;m.glider.add(s2);m.body.add(m.glider);}
+  m.glider.visible=!!k.glide;
   // blink when invulnerable after hit
   g.visible=!(k.inv>0&&k.stun<=0&&k.star<=0&&((state.time*14)|0)%2===0);
   if(k.trick){k.trickT+=dt;m.body.rotation.y=Math.min(1,k.trickT/0.6)*TAU;}else m.body.rotation.y=0;
@@ -8828,6 +8856,12 @@ function aiInput(k,dt){
     if(state.go&&!k.falling&&Math.abs(k.speed)<3&&k.boost<=0){k.stuckT=(k.stuckT||0)+dt;
       if(k.stuckT>1.4){k.stuckT=0;frameAt(k.fi,F2);k.h=F2.hd;k.vh=F2.hd;k.speed=9;k.x-=F2.rx*clamp(k.lat,-6,6)*0.8;k.z-=F2.rz*clamp(k.lat,-6,6)*0.8;}}else k.stuckT=0;
   }
+  if(state.go&&!k.falling&&GLBT.on){   /* pinned against something while the engine still revs: judge by real movement, not speed */
+    k.mvT=(k.mvT||0)+dt;if(k.mvT>=0.5){k.mvT=0;const mv=Math.hypot(k.x-(k.mvX===undefined?k.x:k.mvX),k.z-(k.mvZ===undefined?k.z:k.mvZ));k.mvX=k.x;k.mvZ=k.z;
+      if(mv<1.2&&!k.air&&k.stun<=0&&k.boost<=0)k.noMv=(k.noMv||0)+1;else{k.noMv=0;if(mv>6)k.pinN=0;}
+      if(k.noMv>=4){k.noMv=0;k.pinN=(k.pinN||0)+1;const ahead=Math.min(30,5+k.pinN*5);let done=false;
+        for(const lt of [0,-4,4,-8,8]){const fi=(((Math.floor(k.fi)+ahead)%N)+N)%N;frameAt(fi,F2);const x=F2.cx+F2.rx*lt,z=F2.cz+F2.rz*lt,g=glbGroundNear(x,F2.cy,z,14);if(g){k.x=x;k.z=z;k.y=g.point.y+0.3;k.h=k.vh=Math.atan2(F2.hx,F2.hz);k.speed=12;k.slip=0;k.vy=0;k.air=false;k.inv=Math.max(k.inv,1.2);k.prog+=ahead;k.fi=k.fiPrev=fi;k.idx=Math.floor(fi);k.lat=lt;k.mvX=x;k.mvZ=z;done=true;break;}}
+        if(done){let d=0;}}}}
   if(TRK.fall){const e=Math.abs(k.lat)-9;if(e>0)steer+=(k.lat>0?1:-1)*e*0.35;}
   I.steer=clamp(steer,-1,1);
   frameAt(k.fi+16,F2);const kap=Math.abs(F2.curv);
@@ -8878,7 +8912,7 @@ function collideKarts(){
       const d=Math.sqrt(d2),ov=R-d,nx=dx/d,nz=dz/d,wa=A.st.wt,wb=B.st.wt,pa=ov*wb/(wa+wb),pb=ov-pa;
       A.x-=nx*pa;A.z-=nz*pa;B.x+=nx*pb;B.z+=nz*pb;
       if(A.star>0&&B.star<=0)hitKart(B,A);else if(B.star>0&&A.star<=0)hitKart(A,B);
-      else{const rel=(A.speed-B.speed);if(Math.abs(rel)>6){A.speed-=rel*0.12*wb/(wa+wb);B.speed+=rel*0.12*wa/(wa+wb);}}
+      else{if((A.gn.y<0.8||B.gn.y<0.8)&&A.boost<0.6&&B.boost<0.6&&Math.abs(A.speed-B.speed)>2){A.boost=B.boost=0.9;A.boostTier=B.boostTier=1;if(A.human||B.human)SFX.boost();}const rel=(A.speed-B.speed);if(Math.abs(rel)>6){A.speed-=rel*0.12*wb/(wa+wb);B.speed+=rel*0.12*wa/(wa+wb);}}
     }
   }
 }
