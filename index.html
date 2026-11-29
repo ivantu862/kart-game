@@ -7972,6 +7972,9 @@ function setDriverModel(m,idx){
 }
 let KINFO='';
 /* ===== GLB TRACKS: lazy-loaded ./models/track{n}.glb, BVH ground collision ===== */
+/* Track names, in order: track1.glb ... track10.glb -> [name, file] */
+const TRACK_NAMES=[['Water Park','track1.glb'],['Toad Harbor','track2.glb'],['Bone-Dry Dunes','track3.glb'],['Mario Kart Stadium','track4.glb'],['N64 Yoshi Valley','track5.glb'],['3DS DK Jungle','track6.glb'],['Electrodrome','track7.glb'],['Mario Circuit','track8.glb'],['Wario\'s Gold Mine','track9.glb'],['Wild Woods','track10.glb']];
+TRACK_NAMES.forEach((n,i)=>{if(TRACKS[i]){TRACKS[i].name=n[0];TRACKS[i].sub=n[1];}});
 function getWP(n){return null;}
 const GLB_TRACKS=true,TRACK_W=900,TRACK_W_N={};  /* TRACK_W: default map width in world units; override one map with TRACK_W_N[3]=1200. Waypoints are stored normalised, so changing this keeps them valid */  /* map width in world units; waypoints are stored normalised, so changing this keeps them valid */
 const BVH_URLS=['https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.5.23/build/index.umd.cjs','https://unpkg.com/three-mesh-bvh@0.5.23/build/index.umd.cjs','https://fastly.jsdelivr.net/npm/three-mesh-bvh@0.5.23/build/index.umd.cjs'];
