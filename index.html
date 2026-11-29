@@ -8158,14 +8158,11 @@ function autoRoad(list,bb,TW,so,relax){
   const out=ring;
   return {pts:out,roadW,cells:bestN,cs};
 }
-function trackFailed(i,msg){
+function trackFailed(i,msg){   /* no popup: a short toast only (a missing .glb file is the one case where there is nothing to drive on) */
   GLBT.loading=false;GLBT.on=false;GLBT.free=false;showLoading(false);trkStatus(msg);console.warn(msg);
-  let d=document.getElementById('trkerr');
-  if(!d){d=document.createElement('div');d.id='trkerr';d.style.cssText='position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:40;max-width:560px;background:rgba(20,24,44,.96);color:#fff;border:3px solid #ff5a5a;border-radius:16px;padding:20px 24px;font:600 15px system-ui;text-align:center';document.body.appendChild(d);}
-  d.innerHTML='<div style="font:800 22px system-ui;color:#ff8a8a;margin-bottom:8px">TRACK '+(i+1)+' COULD NOT LOAD</div><div style="margin-bottom:14px"></div><button id="trkretry" style="font:800 16px system-ui;padding:8px 18px;border-radius:10px;border:0;background:#ffd23f;cursor:pointer">RETRY</button> <button id="trkok" style="font:800 16px system-ui;padding:8px 18px;border-radius:10px;border:0;background:#cfd6ee;cursor:pointer">PICK ANOTHER TRACK</button>';
-  d.children[1].textContent=msg;d.style.display='block';
-  document.getElementById('trkretry').onclick=()=>{d.style.display='none';loadTrack(i,state.phase==='loading'?beginRace:null);};
-  document.getElementById('trkok').onclick=()=>{d.style.display='none';};
+  let d=document.getElementById('trktoast');
+  if(!d){d=document.createElement('div');d.id='trktoast';d.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:40;max-width:560px;background:rgba(20,24,44,.92);color:#fff;border-radius:12px;padding:10px 16px;font:600 13px system-ui;pointer-events:none';document.body.appendChild(d);}
+  d.textContent='Track '+(i+1)+': '+msg;d.style.display='block';clearTimeout(d._t);d._t=setTimeout(()=>{d.style.display='none';},7000);
   if(state.phase==='loading'||state.phase==='countdown'||state.phase==='racing'){try{toTitle();}catch(e){}}
 }
 async function installGLBTrack(i,root,bvhOK,tok){
@@ -8194,7 +8191,7 @@ async function installGLBTrack(i,root,bvhOK,tok){
   const wp=getWP(n),top=bb.max.y+5;let cp,au=null;
   if(!(wp&&wp.length>=6)){await stage('FINDING THE ROAD…');if(tok!==GLBT.token){disposeTree(root);return;}let so=null;try{const sv=JSON.parse(localStorage.getItem('tk_start_'+n)||'null');if(sv)so={x:sv[0]*GLBT.ws,z:sv[1]*GLBT.ws,dx:sv[2],dz:sv[3]};}catch(e){}if(!so&&sHint)so={x:sHint.x,z:sHint.z};try{au=autoRoad(all,bb,TW,so);}catch(e){console.warn('autoRoad failed',e);}
     if(!au){try{au=autoRoad(all,bb,TW,so,true);}catch(e){console.warn('autoRoad relaxed failed',e);}}
-    if(!au)throw new Error('road mesh could not be auto-detected; name the road mesh/material "road" in Blender or record a line with R');}
+    }
   if(au){cp=au.pts.map(p=>[p[0],p[2],p[1]]);GLBT.roadW=au.roadW;}
   else if(wp&&wp.length>=6){
     const ws=GLBT.ws;let pts=wp.map(p=>[p[0]*ws,p[1]*ws,p[2]*ws]);
@@ -8202,17 +8199,22 @@ async function installGLBTrack(i,root,bvhOK,tok){
     {const m=pts.length,q2=pts.map(p=>p.slice());for(let q=0;q<m;q++){const a=q2[(q+m-1)%m],c=q2[q],b2=q2[(q+1)%m];pts[q]=[(a[0]+2*c[0]+b2[0])/4,(a[1]+2*c[1]+b2[1])/4,(a[2]+2*c[2]+b2[2])/4];}}
     cp=pts.map(p=>[p[0],p[2],p[1]]);
   }
-  else throw new Error('no road path available');
-  GLBT.topY=bb.max.y;
-  {const ok=[];let bad=0;for(const p of cp){const g=glbGroundNear(p[0],p[2],p[1],25);if(g){ok.push([p[0],p[1],g.point.y]);}else bad++;}
-   if(ok.length<12)throw new Error('road path has no solid ground under it ('+bad+' of '+cp.length+' points floating)');cp=ok;GLBT.cpDropped=bad;}
+  GLBT.topY=bb.max.y;let isFree=false;
+  const freeCircle=()=>{   /* Free-Drive: spawn on the highest surface near (0,0,0) and give the world a small loop that rides the model's own ground */
+    let sp=null;for(const r of [0,12,25,50,80,120,180,260,360]){for(let q=0;q<(r?8:1)&&!sp;q++){const a=q*Math.PI/4,x=r*Math.cos(a),z=r*Math.sin(a),h=glbGroundNear(x,GLBT.topY+5,z,1e9);if(h)sp={x,y:h.point.y,z};}if(sp)break;}
+    if(!sp)sp={x:0,y:bb.max.y*0.5,z:0};
+    const R=Math.max(60,TW*0.1),pts=[];for(let q=0;q<24;q++){const a=q/24*TAU,x=sp.x+R*(Math.cos(a)-1),z=sp.z+R*Math.sin(a),h=q===0?null:glbGroundNear(x,sp.y,z,60);pts.push([x,z,q===0?sp.y:(h?h.point.y:sp.y)]);}
+    GLBT.roadW=30;GLBT.cpDropped=0;return pts;};
+  if(!cp){cp=freeCircle();isFree=true;}
+  else{const ok=[];let bad=0;for(const p of cp){const g=glbGroundNear(p[0],p[2],p[1],25);if(g){ok.push([p[0],p[1],g.point.y]);}else bad++;}
+   if(ok.length<12){cp=freeCircle();isFree=true;}else{cp=ok;GLBT.cpDropped=bad;}}
   await stage('BUILDING WORLD…');if(tok!==GLBT.token){disposeTree(root);return;}
   const def=Object.assign({},TRACKS[i],{archH:1,cp,start:null,jumps:[],ramps:[],pads:[],ice:[],hz:[],fall:false,wallLat:1e9,boxes:undefined,deco(){}});
   clearWorld();TRK=def;setupCurve(def);planJumps();WALL=1e9;applyEnv(def);
   root.updateMatrixWorld(true);root.traverse(o=>{o.matrixAutoUpdate=false;o.updateMatrix();});
-  add(root);GLBT.on=true;GLBT.auto=!!au;GLBT.free=false;
+  add(root);GLBT.on=true;GLBT.auto=!!au&&!isFree;GLBT.free=isFree;
   if(!GLBT.free){buildArch();buildBoxes();{const d=document.getElementById('recbox');if(d&&!REC.on)d.style.display='none';}}
-  else setTimeout(()=>recMsg('COULD NOT AUTO-DETECT THE ROAD ON TRACK '+n+': start the race, drive to the real START LINE, press R, then drive one lap along the road. It saves automatically and bots + grid use it. (G shows the line, X deletes it)','rgba(30,90,200,.92)'),400);
+  else setTimeout(()=>recMsg('FREE-DRIVE on track '+n+': drive anywhere. Press R at your start line and drive one lap (a point every 15 units, saves itself), C copies the array, G snaps you onto the ground, Shift+G shows the racing line, X deletes the saved line','rgba(30,90,200,.92)'),400);
   buildHazards();drawMiniBG();
   trkStatus('Track '+n+': GLB loaded ('+Math.round(tris/1000)+'k tris'+(GLBT.bvh?', BVH':', NO BVH')+(GLBT.free?') · could not detect the road automatically — drive to the start line, press R, drive one lap':GLBT.auto?', road auto-detected, ~'+Math.round(au.roadW)+' wide, '+cp.length+' points)':')')+' · download+parse '+(GLBT.tdl||0).toFixed(1)+'s, collision '+((performance.now()-t0)/1000).toFixed(1)+'s'+(skipped?', '+skipped+' tiny props ignored':''));
   if(state.phase==='title'){resetRace(0,[]);karts.forEach(k=>{k.speed=0;});}
@@ -8241,7 +8243,11 @@ function recTick(k){if(!REC.on)return;const l=REC.last,w=GLBT.ws||1;
       setTimeout(()=>{state.phase='loading';loadTrack(TI,beginRace);},900);}}}
 function recKey(code){
   if(code==='KeyK'){REC.startIdx=REC.pts.length;const d=document.getElementById('recbox');if(d){d.style.display='block';d.textContent='⚑ START/FINISH LINE marked at waypoint '+REC.startIdx+' — drive the lap, then press C';}return true;}
-  if(code==='KeyG'){togglePathView();return true;}
+  if(code==='KeyG'){
+    if(keys.ShiftLeft||keys.ShiftRight){togglePathView();return true;}
+    const k=karts[0];if(k&&GLBT.on){let h=glbGround(k.x,k.y+2,k.z);if(!h)h=glbGroundNear(k.x,k.y,k.z,1e9);
+      if(h){k.y=h.point.y;k.vy=0;k.air=false;k.falling=false;k.fvy=0;k.spinA=0;k.vf=3;k.sp={x:k.x,y:k.y,z:k.z,h:k.h,fi:k.fi};recMsg('Snapped onto the ground below','rgba(20,140,60,.9)');setTimeout(()=>recUI(),1200);}}
+    return true;}
   if(code==='KeyR'&&state.phase!=='paused'){
     if(REC.on){REC.on=false;REC.auto=false;recUI();return true;}
     REC.pts=[];REC.last=null;REC.startIdx=0;REC.on=true;REC.auto=true;recMsg('● RECORDING from this spot (= START LINE). Drive one full lap along the road; it saves itself when you get back here.','rgba(200,30,40,.9)');return true;}
