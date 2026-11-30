@@ -6849,14 +6849,14 @@ SKY.renderOrder=-10;SKY.frustumCulled=false;scene.add(SKY);
 
 /* clean bright neutral daylight for the Mario Kart 8 .glb tracks: no coloured fog / mood lighting, the models keep their own colours */
 function applyNeutralEnv(){
-  scene.background.set(0x87ceeb);scene.fog.color.set(0x87ceeb);scene.fog.near=1e6;scene.fog.far=2e6;
+  scene.background.set(0x7ec8ff);scene.fog.color.set(0x7ec8ff);scene.fog.near=1e6;scene.fog.far=2e6;
   hemi.intensity=0;AMB.color.set(0xffffff);AMB.intensity=0.85;
   sun.color.set(0xffffff);sun.intensity=0.9;SUNV.set(0.52,0.78,0.34).normalize();sun.castShadow=true;
-  const u=SKY.material.uniforms;u.uTop.value.set(0x4a9fe0);u.uMid.value.set(0x87ceeb);u.uHor.value.set(0xe8f6ff);u.uSun.value.copy(SUNV);u.uSunCol.value.set(0xffffff);u.uSunSize.value=900;
+  const u=SKY.material.uniforms;u.uTop.value.set(0x7ec8ff);u.uMid.value.set(0xb9e1ff);u.uHor.value.set(0xe8f6ff);u.uSun.value.copy(SUNV);u.uSunCol.value.set(0xffffff);u.uSunSize.value=900;
   u.uStars.value=0;u.uNeb.value=0;
 }
 function applyEnv(T){
-  AMB.intensity=0;
+  AMB.intensity=0;SKY.scale.setScalar(1);
   const e=T.env;
   scene.background.set(e.fog[0]);scene.fog.color.set(e.fog[0]);scene.fog.near=e.fog[1];scene.fog.far=e.fog[2];
   hemi.color.set(e.hemi[0]);hemi.groundColor.set(e.hemi[1]);hemi.intensity=e.hemi[2];
@@ -8036,7 +8036,7 @@ function showLoading(on,msg){let d=document.getElementById('trkload');
     d.innerHTML='<div style="width:54px;height:54px;border:6px solid rgba(255,255,255,.25);border-top-color:#ffd23f;border-radius:50%;animation:tkspin .8s linear infinite"></div><div id="trkloadt"></div><style>@keyframes tkspin{to{transform:rotate(360deg)}}</style>';document.body.appendChild(d);}
   d.style.display=on?'flex':'none';if(msg)document.getElementById('trkloadt').textContent=msg;}
 const stage=m=>{showLoading(true,m);return new Promise(r=>setTimeout(r,30));};
-function loadGLBTrack(i,cb){FLY.on=false;
+function loadGLBTrack(i,cb){FLY.on=false;if(typeof MAPV!=='undefined'&&MAPV.on)mapToggle();
   const n=i+1,tok=++GLBT.token;GLBT.loading=true;GLBT.failed=false;{const e=document.getElementById('trkerr');if(e)e.style.display='none';}const T0=performance.now();trkStatus('Track '+n+': loading…');showLoading(true,'LOADING TRACK '+n+'…');
   const finish=()=>{if(tok!==GLBT.token)return;GLBT.loading=false;showLoading(false);const a=GLBT.after;GLBT.after=null;if(cb)cb();if(a)a();};
   const miss=m=>{if(tok!==GLBT.token)return;GLBT.loading=false;trackFailed(i,m);};
@@ -8173,10 +8173,14 @@ function trackFailed(i,msg){
 }
 async function installGLBTrack(i,root,bvhOK,tok){
   const n=i+1;await stage('PREPARING TRACK '+n+'…');if(tok!==GLBT.token){disposeTree(root);return;}root.updateMatrixWorld(true);
-  const bb=new THREE.Box3().setFromObject(root),sz=bb.getSize(new V3()),TW=TRACK_W_N[n]||TRACK_W;
+  const bb=new THREE.Box3().setFromObject(root),sz=bb.getSize(new V3());let TW=TRACK_W_N[n]||TRACK_W;
   root.scale.multiplyScalar(TW/Math.max(sz.x,sz.z,1e-3));root.updateMatrixWorld(true);
   bb.setFromObject(root);const c=bb.getCenter(new V3());root.position.x-=c.x;root.position.z-=c.z;root.position.y-=bb.min.y;root.updateMatrixWorld(true);
   bb.setFromObject(root);
+  /* scale by the DRIVABLE ROAD width near the start line (not by the outer ocean/mountains), then re-locate the start at the final scale */
+  let START=null;try{START=locateStart(root,bb,TW);
+    if(START&&/^checkered/.test(START.src)&&START.w>1.5){const f=clamp(ROAD_TARGET_W/START.w,0.6,4);if(Math.abs(f-1)>0.12){TW=Math.round(TW*f);root.scale.multiplyScalar(f);root.updateMatrixWorld(true);bb.setFromObject(root);const c2=bb.getCenter(new V3());root.position.x-=c2.x;root.position.z-=c2.z;root.position.y-=bb.min.y;root.updateMatrixWorld(true);bb.setFromObject(root);START=locateStart(root,bb,TW)||START;}}
+    GLBT.startInfo=START;if(TW>1400){SKY.scale.setScalar(Math.max(1,TW*1.15/2100));}console.log('track '+n+' start: '+(START?START.src:'none')+(START?' @ ('+START.x.toFixed(1)+','+START.z.toFixed(1)+') road width '+(START.w||0).toFixed(1)+' -> map width '+TW:''));}catch(e){console.warn('start locate/scale failed',e);}
   const t0=performance.now();root.updateMatrixWorld(true);
   const all=[],solid=[];let tris=0,skipped=0,wY=-1e9,waterN=0,sHint=null;const _bx=new THREE.Box3();
   root.traverse(o=>{if(!o.isMesh||o.isSkinnedMesh||o.isInstancedMesh||!o.geometry.attributes.position)return;o.castShadow=false;o.receiveShadow=false;
@@ -8193,7 +8197,7 @@ async function installGLBTrack(i,root,bvhOK,tok){
   GLBT.meshes=[GLBT.col];GLBT.minY=0;GLBT.roadW=0;GLBT.fscale=1;GLBT.ws=TW/400;
   // road spline: recorded waypoints, otherwise a free-drive circle that rides the model's own surface
   const wp=getWP(n),top=bb.max.y+5;let cp,au=null,freeMode=false;
-  if(!(wp&&wp.length>=6)){await stage('FINDING THE ROAD…');if(tok!==GLBT.token){disposeTree(root);return;}let so=null;try{const sv=START_OVERRIDE[n]||JSON.parse(localStorage.getItem('tk_start_'+n)||'null');if(sv)so={x:sv[0]*GLBT.ws,z:sv[1]*GLBT.ws,dx:sv[2],dz:sv[3]};}catch(e){}if(!so&&sHint)so={x:sHint.x,z:sHint.z};try{au=autoRoad(all,bb,TW,so);}catch(e){console.warn('autoRoad failed',e);}
+  if(!(wp&&wp.length>=6)){await stage('FINDING THE ROAD…');if(tok!==GLBT.token){disposeTree(root);return;}let so=null;try{const sv=START_OVERRIDE[n]||JSON.parse(localStorage.getItem('tk_start_'+n)||'null');if(sv)so={x:sv[0]*GLBT.ws,z:sv[1]*GLBT.ws,dx:sv[2],dz:sv[3]};}catch(e){}if(!so&&START&&/^checkered/.test(START.src))so={x:START.x,z:START.z,dx:START.fx,dz:START.fz};if(!so&&sHint)so={x:sHint.x,z:sHint.z};try{au=autoRoad(all,bb,TW,so);}catch(e){console.warn('autoRoad failed',e);}
     if(!au){try{au=autoRoad(all,bb,TW,so,true);}catch(e){console.warn('autoRoad relaxed failed',e);}}
     if(!au)console.warn('track '+n+': road not auto-detected, loading in FREE mode (press R at the start line and drive one lap to record the real racing line)');}
   if(au){cp=au.pts.map(p=>[p[0],p[2],p[1]]);GLBT.roadW=au.roadW;}
@@ -8204,7 +8208,8 @@ async function installGLBTrack(i,root,bvhOK,tok){
     cp=pts.map(p=>[p[0],p[2],p[1]]);
   }
   else{   /* FREE mode: no road found and no recorded line yet. Placeholder circle so the track still loads; record the real line with R (or B for the start) */
-    let fc=null;try{fc=findRoadCluster(all,bb,TW);}catch(e){console.warn('findRoadCluster failed',e);}
+    let fc=null;if(START)fc={x:START.x,y:START.y,z:START.z,hx:START.fx,hz:START.fz};else try{fc=findRoadCluster(all,bb,TW);}catch(e){console.warn('findRoadCluster failed',e);}
+    try{const sv=START_OVERRIDE[n]||JSON.parse(localStorage.getItem('tk_start_'+n)||'null');if(sv){const hl=Math.hypot(sv[2],sv[3])||1;fc={x:sv[0]*GLBT.ws,z:sv[1]*GLBT.ws,y:fc?fc.y:bb.min.y+1,hx:sv[2]/hl,hz:sv[3]/hl};}}catch(e){}
     const R0=Math.max(18,TW*0.03),sx0=fc?fc.x:0,sz0=fc?fc.z:0,hx=fc?fc.hx:1,hz=fc?fc.hz:0,pp=[];   /* small oval whose first point is ON the road cluster, heading along its long axis */
     for(let q=0;q<48;q++){const an=q/48*TAU,lx=Math.sin(an)*R0*1.6,lz=(1-Math.cos(an))*R0;const x=sx0+hx*lx-hz*lz,z=sz0+hz*lx+hx*lz;const g=glbGround(x,(fc?fc.y:bb.max.y)+6,z);pp.push([x,g?g.point.y:(fc?fc.y:bb.min.y+1),z]);}
     cp=pp.map(p=>[p[0],p[2],p[1]]);GLBT.roadW=30;freeMode=true;GLBT.spawn=fc?{x:sx0,z:sz0,y:pp[0][1],h:Math.atan2(hx,hz)}:null;}
@@ -8212,12 +8217,112 @@ async function installGLBTrack(i,root,bvhOK,tok){
   const def=Object.assign({},TRACKS[i],{archH:1,cp,start:null,jumps:[],ramps:[],pads:[],ice:[],hz:[],fall:false,wallLat:1e9,boxes:undefined,deco(){}});
   clearWorld();TRK=def;setupCurve(def);planJumps();WALL=1e9;applyEnv(def);applyNeutralEnv();
   root.updateMatrixWorld(true);root.traverse(o=>{o.matrixAutoUpdate=false;o.updateMatrix();});
-  add(root);GLBT.on=true;GLBT.auto=!!au;GLBT.free=freeMode;
+  add(root);GLBT.on=true;GLBT.auto=!!au;GLBT.free=freeMode;GLBT.root=root;GLBT.maxY=bb.max.y;
   if(!GLBT.free){/* no generated START/FINISH arch or checkered decal: the model's own start line is used */buildBoxes();{const d=document.getElementById('recbox');if(d&&!REC.on)d.style.display='none';}}
   else setTimeout(()=>recMsg('COULD NOT AUTO-DETECT THE ROAD ON TRACK '+n+': start the race, drive to the real START LINE, press R, then drive one lap along the road. It saves automatically and bots + grid use it. (G shows the line, X deletes it)','rgba(30,90,200,.92)'),400);
   buildHazards();drawMiniBG();
   trkStatus('Track '+n+': GLB loaded ('+Math.round(tris/1000)+'k tris'+(GLBT.bvh?', BVH':', NO BVH')+(GLBT.free?') · could not detect the road automatically — drive to the start line, press R, drive one lap':GLBT.auto?', road auto-detected, ~'+Math.round(au.roadW)+' wide, '+cp.length+' points)':')')+' · download+parse '+(GLBT.tdl||0).toFixed(1)+'s, collision '+((performance.now()-t0)/1000).toFixed(1)+'s'+(skipped?', '+skipped+' tiny props ignored':''));
   if(state.phase==='title'){resetRace(0,[]);karts.forEach(k=>{k.speed=0;});}
+}
+
+/* ===== automatic start-line locator: pixel scan for the checkered line, else the largest flat road cluster ===== */
+const ROAD_TARGET_W=ROAD_HALF*2;                 /* drivable road width the karts are tuned for (world units) */
+const _chkCache=new Map();
+function checkerWindows(img){   /* offscreen canvas: find 8x8-ish windows that are a high-contrast alternating black/white grid */
+  try{const W=Math.min(img.width,512),H=Math.min(img.height,512);if(!W||!H)return [];const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(img,0,0,W,H);const d=g.getImageData(0,0,W,H).data;
+    const L=new Float32Array(W*H);for(let i=0;i<W*H;i++)L[i]=0.3*d[i*4]+0.59*d[i*4+1]+0.11*d[i*4+2];
+    const WS=Math.max(16,Math.round(Math.min(W,H)/8)),out=[];
+    for(let y0=0;y0+WS<=H;y0+=WS>>1)for(let x0=0;x0+WS<=W;x0+=WS>>1){let dk=0,lt=0,tr=0,tc=0;
+      for(let y=0;y<WS;y++){let p=L[(y0+y)*W+x0]<128;for(let x=0;x<WS;x++){const l=L[(y0+y)*W+x0+x];if(l<70)dk++;else if(l>185)lt++;if(x){const q=l<128;if(q!==p&&Math.abs(l-L[(y0+y)*W+x0+x-1])>70)tr++;p=q;}}}
+      for(let x=0;x<WS;x++){let p=L[y0*W+x0+x]<128;for(let y=1;y<WS;y++){const l=L[(y0+y)*W+x0+x],q=l<128;if(q!==p&&Math.abs(l-L[(y0+y-1)*W+x0+x])>70)tc++;p=q;}}
+      const nn=WS*WS;if(dk/nn>0.3&&lt/nn>0.3&&(dk+lt)/nn>0.85&&tr/WS>=3&&tc/WS>=3)out.push([x0/W,(x0+WS)/W,y0/H,(y0+WS)/H]);}
+    return out;}catch(e){return [];}
+}
+function triWorld(o,pa,ix,k,A,B,C){const e=o.matrixWorld.elements;const f=(i,v)=>{const x=pa.getX(i),y=pa.getY(i),z=pa.getZ(i);v.set(e[0]*x+e[4]*y+e[8]*z+e[12],e[1]*x+e[5]*y+e[9]*z+e[13],e[2]*x+e[6]*y+e[10]*z+e[14]);};f(ix?ix.getX(k):k,A);f(ix?ix.getX(k+1):k+1,B);f(ix?ix.getX(k+2):k+2,C);}
+function scanCheckerLine(root){   /* returns {x,y,z,ax,az,len,wid} of the best elongated checkered strip lying flat on the track, or null */
+  const A=new V3(),B=new V3(),C=new V3(),e1=new V3(),e2=new V3(),nn=new V3();let best=null;
+  root.traverse(o=>{if(!o.isMesh||!o.geometry.attributes.uv)return;const ms=Array.isArray(o.material)?o.material:[o.material];
+    ms.forEach((m,mi)=>{if(!m||!m.map||!m.map.image)return;let ws=_chkCache.get(m.map.uuid);if(!ws){ws=checkerWindows(m.map.image);_chkCache.set(m.map.uuid,ws);}if(!ws.length)return;
+      const g=o.geometry,pa=g.attributes.position,uv=g.attributes.uv,ix=g.index,tot=ix?ix.count:pa.count,grp=(g.groups&&g.groups.length)?g.groups.filter(q=>q.materialIndex===mi):[{start:0,count:tot}];
+      const pts=[];let ar=0,cy=0;
+      for(const q of grp)for(let k=q.start;k+2<Math.min(q.start+q.count,tot);k+=3){const i0=ix?ix.getX(k):k,i1=ix?ix.getX(k+1):k+1,i2=ix?ix.getX(k+2):k+2;
+        let u=(uv.getX(i0)+uv.getX(i1)+uv.getX(i2))/3,v=(uv.getY(i0)+uv.getY(i1)+uv.getY(i2))/3;u-=Math.floor(u);v-=Math.floor(v);if(!ws.some(r=>u>=r[0]&&u<=r[1]&&v>=r[2]&&v<=r[3]))continue;
+        triWorld(o,pa,ix,k,A,B,C);e1.subVectors(B,A);e2.subVectors(C,A);nn.crossVectors(e1,e2);const a=nn.length()/2;if(a<1e-6||nn.y/(2*a)<0.85)continue;ar+=a;cy+=(A.y+B.y+C.y)/3*a;pts.push([(A.x+B.x+C.x)/3,(A.z+B.z+C.z)/3,a]);}
+      if(pts.length<2)return;
+      let sx=0,sz=0;pts.forEach(p=>{sx+=p[0]*p[2];sz+=p[1]*p[2];});sx/=ar;sz/=ar;let cxx=0,czz=0,cxz=0;pts.forEach(p=>{const a=p[0]-sx,b=p[1]-sz;cxx+=a*a*p[2];czz+=b*b*p[2];cxz+=a*b*p[2];});
+      const an=0.5*Math.atan2(2*cxz,cxx-czz),ax=Math.cos(an),az=Math.sin(an);let l0=1e9,l1=-1e9,w0=1e9,w1=-1e9;pts.forEach(p=>{const a=(p[0]-sx)*ax+(p[1]-sz)*az,b=-(p[0]-sx)*az+(p[1]-sz)*ax;l0=Math.min(l0,a);l1=Math.max(l1,a);w0=Math.min(w0,b);w1=Math.max(w1,b);});
+      const len=l1-l0,wid=Math.max(0.3,w1-w0);if(len/wid<2.2||len<4||len>90||wid>14)return;   /* a start line is a thin strip across the road; rejects scenery/TVs/banners */
+      const sc=len/wid;if(!best||sc>best.sc)best={x:sx,y:cy/ar,z:sz,ax,az,len,wid,sc};});});
+  return best;
+}
+/* flat (normal.y>0.85), road-sized triangles around a point, at the same height: used to measure road width and the forward direction */
+function flatPointsAround(root,cx,cz,y0,rad,maxA){
+  const pts=[],A=new V3(),B=new V3(),C=new V3(),e1=new V3(),e2=new V3(),nn=new V3();
+  root.traverse(o=>{if(!o.isMesh||!o.geometry.attributes.position)return;const g=o.geometry,pa=g.attributes.position,ix=g.index,tot=ix?ix.count:pa.count;
+    for(let k=0;k+2<tot;k+=3){triWorld(o,pa,ix,k,A,B,C);const mx=(A.x+B.x+C.x)/3,mz=(A.z+B.z+C.z)/3;if(Math.abs(mx-cx)>rad||Math.abs(mz-cz)>rad)continue;const my=(A.y+B.y+C.y)/3;if(Math.abs(my-y0)>3)continue;
+      e1.subVectors(B,A);e2.subVectors(C,A);nn.crossVectors(e1,e2);const ln=nn.length();if(ln<1e-9||nn.y/ln<0.85||ln/2>maxA)continue;pts.push([mx,mz]);}});
+  return pts;
+}
+function locateStart(root,bb,TW){
+  let S=null,src='';const ck=scanCheckerLine(root);
+  if(ck){/* line direction = perpendicular to the strip's long axis; pick the sign whose side has more road */
+    S={x:ck.x,y:ck.y,z:ck.z,fx:-ck.az,fz:ck.ax,src:'checkered start line (pixel scan)'};}
+  else{const fc=findRoadCluster(root_meshes(root),bb,TW);if(fc)S={x:fc.x,y:fc.y,z:fc.z,fx:fc.hx,fz:fc.hz,src:'flat road cluster (no checkered line found in the textures)'};}
+  if(!S)return null;
+  const pts=flatPointsAround(root,S.x,S.z,S.y,130,(TW/45)*(TW/45));
+  const near=pts.filter(p=>Math.abs(p[0]-S.x)<=30&&Math.abs(p[1]-S.z)<=30);
+  /* road width: cross-road extent (5th..95th percentile) of the flat road surface within +-30 units of the line */
+  const sdx=-S.fz,sdz=S.fx,sv=near.map(p=>(p[0]-S.x)*sdx+(p[1]-S.z)*sdz).sort((a,b)=>a-b);
+  S.w=sv.length>=12?sv[Math.floor(sv.length*0.95)]-sv[Math.floor(sv.length*0.05)]:0;
+  /* forward = the direction in which flat road continues further (the grid sits behind the line, the track runs ahead) */
+  const hash=new Set(pts.map(p=>Math.round(p[0]/3)+','+Math.round(p[1]/3)));const run=(dx,dz)=>{let n=0,miss=0;for(let d=3;d<=120;d+=3){const key=Math.round((S.x+dx*d)/3)+','+Math.round((S.z+dz*d)/3);if(hash.has(key)||hash.has((Math.round((S.x+dx*d)/3)+1)+','+Math.round((S.z+dz*d)/3))||hash.has(Math.round((S.x+dx*d)/3)+','+(Math.round((S.z+dz*d)/3)+1))){n++;miss=0;}else if(++miss>2)break;}return n;};
+  const a=run(S.fx,S.fz),b=run(-S.fx,-S.fz);if(b>a+2){S.fx=-S.fx;S.fz=-S.fz;}S.runF=Math.max(a,b)*3;
+  return S;
+}
+function root_meshes(root){const a=[];root.traverse(o=>{if(o.isMesh&&o.geometry&&o.geometry.attributes.position)a.push(o);});return a;}
+
+/* ===== M = top-down MAP GRID for .glb tracks: straight-down orthographic camera + (X,Z) grid every 50 units with labels =====
+   wheel / + - zoom, drag to pan, 0 = fit the whole model, click = print that point's X,Z (and copy it), M = back to the race */
+const MAPV={on:false,cx:0,cz:0,ppu:1,cam:new THREE.OrthographicCamera(-1,1,1,-1,1,9000),cv:null,g:null,mx:0,my:0,drag:null,pick:null};
+function mapFit(){const bb=new THREE.Box3().setFromObject(GLBT.root||scene),W=innerWidth,H=innerHeight;let x0=bb.min.x,x1=bb.max.x,z0=bb.min.z,z1=bb.max.z;
+  if(!isFinite(x0)||x1-x0<1){x0=-450;x1=450;z0=-450;z1=450;}MAPV.cx=(x0+x1)/2;MAPV.cz=(z0+z1)/2;MAPV.ppu=Math.min(W/(x1-x0),H/(z1-z0))*0.95;}
+function mapToggle(){
+  if(!MAPV.on){MAPV.on=true;
+    if(!MAPV.cv){const c=document.createElement('canvas');c.id='mapgrid';c.style.cssText='position:fixed;left:0;top:0;width:100%;height:100%;z-index:50;pointer-events:none';document.body.appendChild(c);MAPV.cv=c;MAPV.g=c.getContext('2d');
+      addEventListener('wheel',e=>{if(!MAPV.on)return;const k=Math.exp(-e.deltaY*0.0015),wx=MAPV.cx+(e.clientX-innerWidth/2)/MAPV.ppu,wz=MAPV.cz+(e.clientY-innerHeight/2)/MAPV.ppu;MAPV.ppu=clamp(MAPV.ppu*k,0.15,60);MAPV.cx=wx-(e.clientX-innerWidth/2)/MAPV.ppu;MAPV.cz=wz-(e.clientY-innerHeight/2)/MAPV.ppu;e.preventDefault();},{passive:false});
+      addEventListener('mousedown',e=>{if(MAPV.on)MAPV.drag={x:e.clientX,y:e.clientY,cx:MAPV.cx,cz:MAPV.cz,moved:0};});
+      addEventListener('mousemove',e=>{MAPV.mx=e.clientX;MAPV.my=e.clientY;const d=MAPV.drag;if(MAPV.on&&d){d.moved=Math.max(d.moved,Math.abs(e.clientX-d.x)+Math.abs(e.clientY-d.y));MAPV.cx=d.cx-(e.clientX-d.x)/MAPV.ppu;MAPV.cz=d.cz-(e.clientY-d.y)/MAPV.ppu;}});
+      addEventListener('mouseup',e=>{const d=MAPV.drag;MAPV.drag=null;if(MAPV.on&&d&&d.moved<5){const x=MAPV.cx+(e.clientX-innerWidth/2)/MAPV.ppu,z=MAPV.cz+(e.clientY-innerHeight/2)/MAPV.ppu,ws=GLBT.ws||1;MAPV.pick={x,z};
+        const line='X='+x.toFixed(1)+'  Z='+z.toFixed(1)+'   (START_OVERRIDE style: ['+(x/ws).toFixed(2)+','+(z/ws).toFixed(2)+',sinH,cosH])';console.log('MAP POINT '+line);try{navigator.clipboard.writeText(line);}catch(_){}}});
+      addEventListener('keydown',e=>{if(!MAPV.on)return;if(e.code==='Digit0'||e.code==='Numpad0'){mapFit();e.preventDefault();}if(e.code==='Equal'||e.code==='NumpadAdd'){MAPV.ppu=clamp(MAPV.ppu*1.3,0.15,60);}if(e.code==='Minus'||e.code==='NumpadSubtract'){MAPV.ppu=clamp(MAPV.ppu/1.3,0.15,60);}});}
+    mapFit();MAPV.cv.style.display='block';return;}
+  MAPV.on=false;MAPV.cv.style.display='none';MAPV.g.clearRect(0,0,MAPV.cv.width,MAPV.cv.height);
+}
+function mapRender(){
+  const W=innerWidth,H=innerHeight,dpr=Math.min(devicePixelRatio||1,2),c=MAPV.cv,g=MAPV.g,u=MAPV.ppu;
+  if(c.width!==Math.round(W*dpr)||c.height!==Math.round(H*dpr)){c.width=Math.round(W*dpr);c.height=Math.round(H*dpr);}
+  const cam=MAPV.cam;cam.left=-W/(2*u);cam.right=W/(2*u);cam.top=H/(2*u);cam.bottom=-H/(2*u);cam.near=1;cam.far=9000;cam.position.set(MAPV.cx,Math.max(2000,(GLBT.maxY||500)+800),MAPV.cz);cam.up.set(0,0,-1);cam.lookAt(MAPV.cx,0,MAPV.cz);cam.updateProjectionMatrix();
+  renderer.setScissorTest(true);renderer.setViewport(0,0,W,H);renderer.setScissor(0,0,W,H);renderer.render(scene,cam);
+  g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,H);
+  const X=x=>W/2+(x-MAPV.cx)*u,Z=z=>H/2+(z-MAPV.cz)*u,x0=MAPV.cx-W/(2*u),x1=MAPV.cx+W/(2*u),z0=MAPV.cz-H/(2*u),z1=MAPV.cz+H/(2*u);
+  const outline=(t,x,y)=>{g.lineWidth=3;g.strokeStyle='rgba(0,0,0,.85)';g.strokeText(t,x,y);g.fillText(t,x,y);};
+  g.font='bold 12px system-ui,sans-serif';
+  if(u>=2.4){g.lineWidth=1;g.strokeStyle='rgba(255,255,255,.22)';g.beginPath();for(let x=Math.ceil(x0/10)*10;x<=x1;x+=10){if(x%50===0)continue;g.moveTo(X(x),0);g.lineTo(X(x),H);}for(let z=Math.ceil(z0/10)*10;z<=z1;z+=10){if(z%50===0)continue;g.moveTo(0,Z(z));g.lineTo(W,Z(z));}g.stroke();}   /* minor lines every 10 when zoomed in */
+  g.lineWidth=1.6;g.strokeStyle='rgba(255,235,0,.95)';g.beginPath();for(let x=Math.ceil(x0/50)*50;x<=x1;x+=50){g.moveTo(X(x),0);g.lineTo(X(x),H);}g.stroke();
+  g.strokeStyle='rgba(0,235,255,.95)';g.beginPath();for(let z=Math.ceil(z0/50)*50;z<=z1;z+=50){g.moveTo(0,Z(z));g.lineTo(W,Z(z));}g.stroke();
+  g.strokeStyle='rgba(255,60,60,.95)';g.lineWidth=2.4;g.beginPath();if(0>=x0&&0<=x1){g.moveTo(X(0),0);g.lineTo(X(0),H);}if(0>=z0&&0<=z1){g.moveTo(0,Z(0));g.lineTo(W,Z(0));}g.stroke();   /* world origin axes in red */
+  g.textBaseline='middle';
+  for(let x=Math.ceil(x0/50)*50;x<=x1;x+=50){g.fillStyle='#ffee33';g.textAlign='left';outline('x'+x,X(x)+3,10);outline('x'+x,X(x)+3,H-10);
+    if(u*50>=70)for(let z=Math.ceil(z0/50)*50;z<=z1;z+=50){g.fillStyle='#fff';outline(x+','+z,X(x)+4,Z(z)-7);}}   /* every intersection labelled when there is room */
+  g.textAlign='left';for(let z=Math.ceil(z0/50)*50;z<=z1;z+=50){g.fillStyle='#33eeff';outline('z'+z,4,Z(z)-8);outline('z'+z,W-46,Z(z)-8);}
+  /* player kart + saved/recorded line */
+  const k=karts[0];if(k){g.fillStyle='#ff2d8a';g.strokeStyle='#fff';g.lineWidth=2;g.beginPath();g.arc(X(k.x),Z(k.z),6,0,7);g.fill();g.stroke();g.beginPath();g.moveTo(X(k.x),Z(k.z));g.lineTo(X(k.x+Math.sin(k.h)*10),Z(k.z+Math.cos(k.h)*10));g.stroke();g.fillStyle='#fff';g.textAlign='left';outline('KART ('+k.x.toFixed(1)+', '+k.z.toFixed(1)+')',X(k.x)+10,Z(k.z)+14);}
+  if(MAPV.pick){g.strokeStyle='#fff';g.lineWidth=2;g.beginPath();g.arc(X(MAPV.pick.x),Z(MAPV.pick.z),9,0,7);g.stroke();g.fillStyle='#fff';outline('('+MAPV.pick.x.toFixed(1)+', '+MAPV.pick.z.toFixed(1)+')',X(MAPV.pick.x)+12,Z(MAPV.pick.z)-12);}
+  const mxw=MAPV.cx+(MAPV.mx-W/2)/u,mzw=MAPV.cz+(MAPV.my-H/2)/u;
+  g.fillStyle='rgba(0,0,0,.72)';g.fillRect(8,H-76,420,68);g.fillStyle='#fff';g.textAlign='left';g.font='bold 13px system-ui,sans-serif';
+  g.fillText('TOP-DOWN MAP  ·  track '+(TI+1)+'  ·  grid = 50 units  ·  +X right, +Z down',16,H-60);
+  g.fillText('cursor  X='+mxw.toFixed(1)+'   Z='+mzw.toFixed(1)+'     zoom '+u.toFixed(2)+' px/unit',16,H-42);
+  g.fillText('wheel/+/- zoom · drag pan · click = copy point · 0 = fit all · M = exit',16,H-24);
 }
 /* find the largest flat, road-sized up-facing cluster near the track centre (ignores huge ground planes and far scenery) */
 function findRoadCluster(list,bb,TW){
@@ -8286,6 +8391,7 @@ function recKey(code){
   if(code==='KeyK'){REC.startIdx=REC.pts.length;const d=document.getElementById('recbox');if(d){d.style.display='block';d.textContent='⚑ START/FINISH LINE marked at waypoint '+REC.startIdx+' — drive the lap, then press C';}return true;}
   if(code==='KeyG'){togglePathView();return true;}
   if(code==='KeyF'){flyToggle();return true;}
+  if(code==='KeyM'&&GLBT.on){mapToggle();return true;}
   if(code==='KeyR'&&state.phase!=='paused'){
     if(REC.on){REC.on=false;REC.auto=false;recUI();return true;}
     REC.pts=[];REC.last=null;REC.startIdx=0;REC.on=true;REC.auto=true;recMsg('● RECORDING from this spot (= START LINE). Drive one full lap along the road; it saves itself when you get back here.','rgba(200,30,40,.9)');return true;}
@@ -8460,7 +8566,7 @@ function resetRace(nHum,picks){
   if(state.tour){pool.length=0;state.tour.ai.forEach(i=>pool.push(i));}
   const need=state.tour?pool.length:8-nHum; while(pool.length<need)pool.push(Math.floor(rnd(0,8)));
   const humanSlots=nHum===1?[6]:nHum===2?[6,7]:[]; const slots=[];for(let g=0;g<8;g++)if(humanSlots.indexOf(g)<0)slots.push(g);
-  for(let i=0;i<nHum;i++){const k=createKart(ROSTER[chosen[i]],humanSlots[i],true,i);karts.push(k);players.push({kart:k,idx:i,cam:new THREE.PerspectiveCamera(70,1,0.5,2500),camH:k.h,camY:k.y+4,fov:70,shake:0});}
+  for(let i=0;i<nHum;i++){const k=createKart(ROSTER[chosen[i]],humanSlots[i],true,i);karts.push(k);players.push({kart:k,idx:i,cam:new THREE.PerspectiveCamera(70,1,0.5,7000),camH:k.h,camY:k.y+4,fov:70,shake:0});}
   for(let i=0;i<need;i++){karts.push(createKart(ROSTER[pool[i]],slots[i],false,-1));}
   boxes.forEach(b=>{b.active=true;b.mesh.visible=true;b.t=0;});resetHazards();
   state.go=false;state.raceT=0;state.orderN=0;state.endT=0;
@@ -8583,7 +8689,7 @@ addEventListener('keydown',e=>{
   if(GAMEKEYS.has(e.code)&&(state.phase!=='title'||e.code==='Enter'||e.code==='Space'))e.preventDefault();
   if(e.repeat)return;
   keys[e.code]=true;edge[e.code]=true; audioInit();
-  if(e.code==='KeyM'){AU.on=!AU.on;if(AU.master)AU.master.gain.value=AU.on?0.55:0;}
+  if(e.code==='KeyM'&&!(GLBT.on&&state.phase!=='title')){AU.on=!AU.on;if(AU.master)AU.master.gain.value=AU.on?0.55:0;}
   if(recKey(e.code)){}
   if(e.code==='Escape'||e.code==='KeyP'){togglePause();}
   if(e.code==='Enter'&&state.phase==='title')startRace();
@@ -8965,7 +9071,7 @@ function updateCam(p,dt){
   const tf=68+(k.boost>0?20:0)+(k.star>0?4:0)+Math.abs(k.speed)*0.09;
   p.fov+=(tf-p.fov)*Math.min(1,dt*(tf>p.fov?9:4));cam.fov=p.fov;
 }
-const titleCam=new THREE.PerspectiveCamera(65,1,0.5,2500);
+const titleCam=new THREE.PerspectiveCamera(65,1,0.5,7000);
 const tcPos=new V3(0,60,0),tcLook=new V3();
 function renderAll(){
   const W=innerWidth,H=innerHeight,pr=renderer.getPixelRatio();
@@ -8979,6 +9085,7 @@ function renderAll(){
     titleCam.aspect=W/H;titleCam.updateProjectionMatrix();pMat.uniforms.scale.value=H*pr/(2*Math.tan(titleCam.fov*Math.PI/360));
     renderer.setViewport(0,0,W,H);renderer.setScissor(0,0,W,H);renderer.render(scene,titleCam);drawTurn();return;
   }
+  if(MAPV.on&&GLBT.on){mapRender();return;}
   const topH=Math.ceil(H/2),botH=H-topH;
   players.forEach((p,i)=>{
     const y=n===1?0:(i===0?botH:0),h=n===1?H:(i===0?topH:botH);
