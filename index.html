@@ -8036,7 +8036,7 @@ function showLoading(on,msg){let d=document.getElementById('trkload');
     d.innerHTML='<div style="width:54px;height:54px;border:6px solid rgba(255,255,255,.25);border-top-color:#ffd23f;border-radius:50%;animation:tkspin .8s linear infinite"></div><div id="trkloadt"></div><style>@keyframes tkspin{to{transform:rotate(360deg)}}</style>';document.body.appendChild(d);}
   d.style.display=on?'flex':'none';if(msg)document.getElementById('trkloadt').textContent=msg;}
 const stage=m=>{showLoading(true,m);return new Promise(r=>setTimeout(r,30));};
-function loadGLBTrack(i,cb){FLY.on=false;
+function loadGLBTrack(i,cb){FLY.on=false;if(typeof MAPV!=='undefined'&&MAPV.on)mapToggle();
   const n=i+1,tok=++GLBT.token;GLBT.loading=true;GLBT.failed=false;{const e=document.getElementById('trkerr');if(e)e.style.display='none';}const T0=performance.now();trkStatus('Track '+n+': loading…');showLoading(true,'LOADING TRACK '+n+'…');
   const finish=()=>{if(tok!==GLBT.token)return;GLBT.loading=false;showLoading(false);const a=GLBT.after;GLBT.after=null;if(cb)cb();if(a)a();};
   const miss=m=>{if(tok!==GLBT.token)return;GLBT.loading=false;trackFailed(i,m);};
@@ -8217,7 +8217,7 @@ async function installGLBTrack(i,root,bvhOK,tok){
   const def=Object.assign({},TRACKS[i],{archH:1,cp,start:null,jumps:[],ramps:[],pads:[],ice:[],hz:[],fall:false,wallLat:1e9,boxes:undefined,deco(){}});
   clearWorld();TRK=def;setupCurve(def);planJumps();WALL=1e9;applyEnv(def);applyNeutralEnv();
   root.updateMatrixWorld(true);root.traverse(o=>{o.matrixAutoUpdate=false;o.updateMatrix();});
-  add(root);GLBT.on=true;GLBT.auto=!!au;GLBT.free=freeMode;
+  add(root);GLBT.on=true;GLBT.auto=!!au;GLBT.free=freeMode;GLBT.root=root;GLBT.maxY=bb.max.y;
   if(!GLBT.free){/* no generated START/FINISH arch or checkered decal: the model's own start line is used */buildBoxes();{const d=document.getElementById('recbox');if(d&&!REC.on)d.style.display='none';}}
   else setTimeout(()=>recMsg('COULD NOT AUTO-DETECT THE ROAD ON TRACK '+n+': start the race, drive to the real START LINE, press R, then drive one lap along the road. It saves automatically and bots + grid use it. (G shows the line, X deletes it)','rgba(30,90,200,.92)'),400);
   buildHazards();drawMiniBG();
@@ -8280,6 +8280,50 @@ function locateStart(root,bb,TW){
   return S;
 }
 function root_meshes(root){const a=[];root.traverse(o=>{if(o.isMesh&&o.geometry&&o.geometry.attributes.position)a.push(o);});return a;}
+
+/* ===== M = top-down MAP GRID for .glb tracks: straight-down orthographic camera + (X,Z) grid every 50 units with labels =====
+   wheel / + - zoom, drag to pan, 0 = fit the whole model, click = print that point's X,Z (and copy it), M = back to the race */
+const MAPV={on:false,cx:0,cz:0,ppu:1,cam:new THREE.OrthographicCamera(-1,1,1,-1,1,9000),cv:null,g:null,mx:0,my:0,drag:null,pick:null};
+function mapFit(){const bb=new THREE.Box3().setFromObject(GLBT.root||scene),W=innerWidth,H=innerHeight;let x0=bb.min.x,x1=bb.max.x,z0=bb.min.z,z1=bb.max.z;
+  if(!isFinite(x0)||x1-x0<1){x0=-450;x1=450;z0=-450;z1=450;}MAPV.cx=(x0+x1)/2;MAPV.cz=(z0+z1)/2;MAPV.ppu=Math.min(W/(x1-x0),H/(z1-z0))*0.95;}
+function mapToggle(){
+  if(!MAPV.on){MAPV.on=true;
+    if(!MAPV.cv){const c=document.createElement('canvas');c.id='mapgrid';c.style.cssText='position:fixed;left:0;top:0;width:100%;height:100%;z-index:50;pointer-events:none';document.body.appendChild(c);MAPV.cv=c;MAPV.g=c.getContext('2d');
+      addEventListener('wheel',e=>{if(!MAPV.on)return;const k=Math.exp(-e.deltaY*0.0015),wx=MAPV.cx+(e.clientX-innerWidth/2)/MAPV.ppu,wz=MAPV.cz+(e.clientY-innerHeight/2)/MAPV.ppu;MAPV.ppu=clamp(MAPV.ppu*k,0.15,60);MAPV.cx=wx-(e.clientX-innerWidth/2)/MAPV.ppu;MAPV.cz=wz-(e.clientY-innerHeight/2)/MAPV.ppu;e.preventDefault();},{passive:false});
+      addEventListener('mousedown',e=>{if(MAPV.on)MAPV.drag={x:e.clientX,y:e.clientY,cx:MAPV.cx,cz:MAPV.cz,moved:0};});
+      addEventListener('mousemove',e=>{MAPV.mx=e.clientX;MAPV.my=e.clientY;const d=MAPV.drag;if(MAPV.on&&d){d.moved=Math.max(d.moved,Math.abs(e.clientX-d.x)+Math.abs(e.clientY-d.y));MAPV.cx=d.cx-(e.clientX-d.x)/MAPV.ppu;MAPV.cz=d.cz-(e.clientY-d.y)/MAPV.ppu;}});
+      addEventListener('mouseup',e=>{const d=MAPV.drag;MAPV.drag=null;if(MAPV.on&&d&&d.moved<5){const x=MAPV.cx+(e.clientX-innerWidth/2)/MAPV.ppu,z=MAPV.cz+(e.clientY-innerHeight/2)/MAPV.ppu,ws=GLBT.ws||1;MAPV.pick={x,z};
+        const line='X='+x.toFixed(1)+'  Z='+z.toFixed(1)+'   (START_OVERRIDE style: ['+(x/ws).toFixed(2)+','+(z/ws).toFixed(2)+',sinH,cosH])';console.log('MAP POINT '+line);try{navigator.clipboard.writeText(line);}catch(_){}}});
+      addEventListener('keydown',e=>{if(!MAPV.on)return;if(e.code==='Digit0'||e.code==='Numpad0'){mapFit();e.preventDefault();}if(e.code==='Equal'||e.code==='NumpadAdd'){MAPV.ppu=clamp(MAPV.ppu*1.3,0.15,60);}if(e.code==='Minus'||e.code==='NumpadSubtract'){MAPV.ppu=clamp(MAPV.ppu/1.3,0.15,60);}});}
+    mapFit();MAPV.cv.style.display='block';return;}
+  MAPV.on=false;MAPV.cv.style.display='none';MAPV.g.clearRect(0,0,MAPV.cv.width,MAPV.cv.height);
+}
+function mapRender(){
+  const W=innerWidth,H=innerHeight,dpr=Math.min(devicePixelRatio||1,2),c=MAPV.cv,g=MAPV.g,u=MAPV.ppu;
+  if(c.width!==Math.round(W*dpr)||c.height!==Math.round(H*dpr)){c.width=Math.round(W*dpr);c.height=Math.round(H*dpr);}
+  const cam=MAPV.cam;cam.left=-W/(2*u);cam.right=W/(2*u);cam.top=H/(2*u);cam.bottom=-H/(2*u);cam.near=1;cam.far=9000;cam.position.set(MAPV.cx,Math.max(2000,(GLBT.maxY||500)+800),MAPV.cz);cam.up.set(0,0,-1);cam.lookAt(MAPV.cx,0,MAPV.cz);cam.updateProjectionMatrix();
+  renderer.setScissorTest(true);renderer.setViewport(0,0,W,H);renderer.setScissor(0,0,W,H);renderer.render(scene,cam);
+  g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,H);
+  const X=x=>W/2+(x-MAPV.cx)*u,Z=z=>H/2+(z-MAPV.cz)*u,x0=MAPV.cx-W/(2*u),x1=MAPV.cx+W/(2*u),z0=MAPV.cz-H/(2*u),z1=MAPV.cz+H/(2*u);
+  const outline=(t,x,y)=>{g.lineWidth=3;g.strokeStyle='rgba(0,0,0,.85)';g.strokeText(t,x,y);g.fillText(t,x,y);};
+  g.font='bold 12px system-ui,sans-serif';
+  if(u>=2.4){g.lineWidth=1;g.strokeStyle='rgba(255,255,255,.22)';g.beginPath();for(let x=Math.ceil(x0/10)*10;x<=x1;x+=10){if(x%50===0)continue;g.moveTo(X(x),0);g.lineTo(X(x),H);}for(let z=Math.ceil(z0/10)*10;z<=z1;z+=10){if(z%50===0)continue;g.moveTo(0,Z(z));g.lineTo(W,Z(z));}g.stroke();}   /* minor lines every 10 when zoomed in */
+  g.lineWidth=1.6;g.strokeStyle='rgba(255,235,0,.95)';g.beginPath();for(let x=Math.ceil(x0/50)*50;x<=x1;x+=50){g.moveTo(X(x),0);g.lineTo(X(x),H);}g.stroke();
+  g.strokeStyle='rgba(0,235,255,.95)';g.beginPath();for(let z=Math.ceil(z0/50)*50;z<=z1;z+=50){g.moveTo(0,Z(z));g.lineTo(W,Z(z));}g.stroke();
+  g.strokeStyle='rgba(255,60,60,.95)';g.lineWidth=2.4;g.beginPath();if(0>=x0&&0<=x1){g.moveTo(X(0),0);g.lineTo(X(0),H);}if(0>=z0&&0<=z1){g.moveTo(0,Z(0));g.lineTo(W,Z(0));}g.stroke();   /* world origin axes in red */
+  g.textBaseline='middle';
+  for(let x=Math.ceil(x0/50)*50;x<=x1;x+=50){g.fillStyle='#ffee33';g.textAlign='left';outline('x'+x,X(x)+3,10);outline('x'+x,X(x)+3,H-10);
+    if(u*50>=70)for(let z=Math.ceil(z0/50)*50;z<=z1;z+=50){g.fillStyle='#fff';outline(x+','+z,X(x)+4,Z(z)-7);}}   /* every intersection labelled when there is room */
+  g.textAlign='left';for(let z=Math.ceil(z0/50)*50;z<=z1;z+=50){g.fillStyle='#33eeff';outline('z'+z,4,Z(z)-8);outline('z'+z,W-46,Z(z)-8);}
+  /* player kart + saved/recorded line */
+  const k=karts[0];if(k){g.fillStyle='#ff2d8a';g.strokeStyle='#fff';g.lineWidth=2;g.beginPath();g.arc(X(k.x),Z(k.z),6,0,7);g.fill();g.stroke();g.beginPath();g.moveTo(X(k.x),Z(k.z));g.lineTo(X(k.x+Math.sin(k.h)*10),Z(k.z+Math.cos(k.h)*10));g.stroke();g.fillStyle='#fff';g.textAlign='left';outline('KART ('+k.x.toFixed(1)+', '+k.z.toFixed(1)+')',X(k.x)+10,Z(k.z)+14);}
+  if(MAPV.pick){g.strokeStyle='#fff';g.lineWidth=2;g.beginPath();g.arc(X(MAPV.pick.x),Z(MAPV.pick.z),9,0,7);g.stroke();g.fillStyle='#fff';outline('('+MAPV.pick.x.toFixed(1)+', '+MAPV.pick.z.toFixed(1)+')',X(MAPV.pick.x)+12,Z(MAPV.pick.z)-12);}
+  const mxw=MAPV.cx+(MAPV.mx-W/2)/u,mzw=MAPV.cz+(MAPV.my-H/2)/u;
+  g.fillStyle='rgba(0,0,0,.72)';g.fillRect(8,H-76,420,68);g.fillStyle='#fff';g.textAlign='left';g.font='bold 13px system-ui,sans-serif';
+  g.fillText('TOP-DOWN MAP  ·  track '+(TI+1)+'  ·  grid = 50 units  ·  +X right, +Z down',16,H-60);
+  g.fillText('cursor  X='+mxw.toFixed(1)+'   Z='+mzw.toFixed(1)+'     zoom '+u.toFixed(2)+' px/unit',16,H-42);
+  g.fillText('wheel/+/- zoom · drag pan · click = copy point · 0 = fit all · M = exit',16,H-24);
+}
 /* find the largest flat, road-sized up-facing cluster near the track centre (ignores huge ground planes and far scenery) */
 function findRoadCluster(list,bb,TW){
   const cs=Math.max(1.5,TW/260),W=Math.ceil((bb.max.x-bb.min.x)/cs)+3,H=Math.ceil((bb.max.z-bb.min.z)/cs)+3,ox=bb.min.x-cs,oz=bb.min.z-cs;
@@ -8347,6 +8391,7 @@ function recKey(code){
   if(code==='KeyK'){REC.startIdx=REC.pts.length;const d=document.getElementById('recbox');if(d){d.style.display='block';d.textContent='⚑ START/FINISH LINE marked at waypoint '+REC.startIdx+' — drive the lap, then press C';}return true;}
   if(code==='KeyG'){togglePathView();return true;}
   if(code==='KeyF'){flyToggle();return true;}
+  if(code==='KeyM'&&GLBT.on){mapToggle();return true;}
   if(code==='KeyR'&&state.phase!=='paused'){
     if(REC.on){REC.on=false;REC.auto=false;recUI();return true;}
     REC.pts=[];REC.last=null;REC.startIdx=0;REC.on=true;REC.auto=true;recMsg('● RECORDING from this spot (= START LINE). Drive one full lap along the road; it saves itself when you get back here.','rgba(200,30,40,.9)');return true;}
@@ -8644,7 +8689,7 @@ addEventListener('keydown',e=>{
   if(GAMEKEYS.has(e.code)&&(state.phase!=='title'||e.code==='Enter'||e.code==='Space'))e.preventDefault();
   if(e.repeat)return;
   keys[e.code]=true;edge[e.code]=true; audioInit();
-  if(e.code==='KeyM'){AU.on=!AU.on;if(AU.master)AU.master.gain.value=AU.on?0.55:0;}
+  if(e.code==='KeyM'&&!(GLBT.on&&state.phase!=='title')){AU.on=!AU.on;if(AU.master)AU.master.gain.value=AU.on?0.55:0;}
   if(recKey(e.code)){}
   if(e.code==='Escape'||e.code==='KeyP'){togglePause();}
   if(e.code==='Enter'&&state.phase==='title')startRace();
@@ -8771,7 +8816,7 @@ function updateKart(k,dt,I,first){
   const can=state.go&&k.stun<=0&&!k.falling;
   const steer=can?I.steer:0,thr=(can&&I.accel>0)||(state.go&&k.boost>0)?1:0,brk=can?I.brake:0;
   // top speed
-  let top=BASE*st.top*k.rubber; const off=!k.air&&Math.abs(k.lat)>ROAD_HALF;
+  let top=BASE*st.top*k.rubber; const off=!k.air&&!(GLBT.on&&(GLBT.free||REC.on))&&Math.abs(k.lat)>ROAD_HALF;   /* no 'off-road' slowdown on .glb tracks while there is no real road line yet (free mode) or while recording one */
   if(off&&k.star<=0&&k.boost<=0)top*=0.5;
   let mult=1;if(k.boost>0)mult=1.42;if(k.star>0)mult=Math.max(mult,1.2);
   const lim=top*mult;
@@ -9040,6 +9085,7 @@ function renderAll(){
     titleCam.aspect=W/H;titleCam.updateProjectionMatrix();pMat.uniforms.scale.value=H*pr/(2*Math.tan(titleCam.fov*Math.PI/360));
     renderer.setViewport(0,0,W,H);renderer.setScissor(0,0,W,H);renderer.render(scene,titleCam);drawTurn();return;
   }
+  if(MAPV.on&&GLBT.on){mapRender();return;}
   const topH=Math.ceil(H/2),botH=H-topH;
   players.forEach((p,i)=>{
     const y=n===1?0:(i===0?botH:0),h=n===1?H:(i===0?topH:botH);
